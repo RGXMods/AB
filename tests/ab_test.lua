@@ -1,0 +1,189 @@
+-- Offline tests for AB pure logic.
+-- Run: lua5.1 tests/ab_test.lua   (from the addon root)
+-- Stubs the RGX-Framework entry points, loads AB.lua, and exercises the pure
+-- ABLogic module plus native-setting sync. No game client.
+
+local failures, passes = 0, 0
+local function check(name, cond)
+    if cond then
+        passes = passes + 1
+        print("PASS " .. name)
+    else
+        failures = failures + 1
+        print("FAIL " .. name)
+    end
+end
+
+-- --- Stubs -------------------------------------------------------------------
+local capturedOpts = nil
+local stubAddon = { db = {}, _prints = {} }
+function stubAddon:Print(msg) self._prints[#self._prints + 1] = tostring(msg) end
+function stubAddon:Warn(msg) self:Print(msg) end
+function stubAddon:Error(msg) self:Print(msg) end
+function stubAddon:RegisterEvent() end
+
+_G.RGXFramework = { RequireContract = function() return true end }
+_G.RGXAddon = function(name, opts)
+    if type(opts) == "table" then
+        capturedOpts = opts
+        return stubAddon
+    end
+    return function(o)
+        capturedOpts = o
+        return stubAddon
+    end
+end
+UIParent = {}
+GetTime = function() return 1000 end
+
+local namespace = {}
+local chunk, err = loadfile("AB.lua")
+if not chunk then
+    print("FAIL load addon: " .. tostring(err))
+    os.exit(1)
+end
+chunk("AB", namespace)
+
+check("contract opts captured", type(capturedOpts) == "table" and capturedOpts.brand == "05dffa")
+check("minimap disabled and rgxab slash registered",
+    capturedOpts.minimap == false and capturedOpts.slash[1] == "rgxab")
+local defaults = capturedOpts.db
+check("safe defaults: global on, every section and blocker off",
+    defaults.enabled == true and defaults.blockAll == false)
+local ABLogic = stubAddon.ABLogic
+check("ABLogic module attached", type(ABLogic) == "table" and type(ABLogic.IsTrusted) == "function")
+
+-- --- Section registry vs defaults --------------------------------------------
+local expectedOrder = { "duels", "groups", "social", "chat", "popups", "alerts", "movies", "sounds" }
+check("eight sections in fixed order", #ABLogic.SECTIONS == 8)
+local orderOk = true
+for i, key in ipairs(expectedOrder) do
+    if ABLogic.SECTIONS[i].key ~= key then orderOk = false end
+end
+check("section order duels/groups/social/chat/popups/alerts/movies/sounds", orderOk)
+local registryOk = true
+for _, section in ipairs(ABLogic.SECTIONS) do
+    if defaults[section.master] ~= false then registryOk = false end
+    local primaryFound = false
+    for _, option in ipairs(section.options) do
+        if defaults[option.key] ~= false then registryOk = false end
+        if option.key == section.primary then primaryFound = true end
+    end
+    if not primaryFound then registryOk = false end
+    if type(section.icon) ~= "string" or section.icon == "" then registryOk = false end
+end
+check("every master/option defaults OFF and primary is a real option", registryOk)
+check("trusted exceptions default friends+guild on, block-all off",
+    defaults.trustFriends == true and defaults.trustGuild == true and defaults.blockAll == false)
+
+-- --- Name normalization -------------------------------------------------------
+check("realm stripped and lowercased", ABLogic.NormalizeName("DonnieDice-Some Realm") == "donniedice")
+check("plain name normalized", ABLogic.NormalizeName("  Thrall ") == "thrall")
+check("nil/empty names nil", ABLogic.NormalizeName(nil) == nil and ABLogic.NormalizeName("") == nil
+    and ABLogic.NormalizeName("   ") == nil)
+
+-- --- Trusted-player matrix -----------------------------------------------------
+local friends = { thrall = true }
+local guild = { jaina = true }
+local function trusted(name, f, g, tf, tg, ba)
+    return ABLogic.IsTrusted(name, f, g, tf, tg, ba)
+end
+check("friend is trusted", trusted("Thrall", friends, guild, true, true, false) == true)
+check("guild member is trusted", trusted("Jaina-Realm", friends, guild, true, true, false) == true)
+check("stranger is not trusted", trusted("Garrosh", friends, guild, true, true, false) == false)
+check("block-all overrides trust", trusted("Thrall", friends, guild, true, true, true) == false)
+check("no exception types -> nobody trusted", trusted("Thrall", friends, guild, false, false, false) == false)
+check("unavailable friend identity fails open", trusted("Anyone", nil, guild, true, false, false) == true)
+check("unavailable guild identity fails open", trusted("Anyone", friends, nil, false, true, false) == true)
+check("unavailable identity still blocked by block-all", trusted("Anyone", nil, nil, true, true, true) == false)
+check("unknown name fails open", trusted(nil, friends, guild, true, true, false) == true)
+check("friend set used when guild trust off", trusted("Jaina", friends, guild, true, false, false) == false)
+
+-- --- Localized templates -------------------------------------------------------
+check("simple %s template matches",
+    ABLogic.MatchesTemplate("Thrall has come online.", "%s has come online.") == true)
+check("simple %s template rejects other text",
+    ABLogic.MatchesTemplate("Thrall has gone offline.", "%s has come online.") == false)
+check("positional %2$s/%1$s template matches any order",
+    ABLogic.MatchesTemplate("Bob has invited Alice", "%2$s has invited %1$s") == true)
+check("literal %% survives templating",
+    ABLogic.MatchesTemplate("Score: 5 (100%)", "Score: %s (100%%)") == true)
+check("magic characters are escaped",
+    ABLogic.MatchesTemplate("a+b=c now", "a+b=c %s") == true
+    and ABLogic.MatchesTemplate("aaab=c now", "a+b=c %s") == false
+    and ABLogic.MatchesTemplate("axbyc now", "a.b.c %s") == false)
+check("template without placeholder is inactive", ABLogic.TemplatePattern("no placeholders") == nil)
+check("nil template never matches", ABLogic.MatchesTemplate("text", nil) == false)
+
+-- --- Dedupe signatures -----------------------------------------------------------
+local sig = ABLogic.Signature("CHAT_MSG_SAY", "Thrall-Realm", "General", "  Hello   World ")
+local sig2 = ABLogic.Signature("CHAT_MSG_SAY", "thrall", "general", "hello world")
+check("signature normalizes sender/channel/text", sig ~= nil and sig == sig2)
+check("signature differs by channel",
+    ABLogic.Signature("CHAT_MSG_SAY", "Thrall", "Trade", "hello world") ~= sig)
+check("signature nil for incomplete payload",
+    ABLogic.Signature("CHAT_MSG_SAY", nil, "General", "hi") == nil
+    and ABLogic.Signature("CHAT_MSG_SAY", "Thrall", "General", "") == nil)
+
+-- --- Dedupe decisions --------------------------------------------------------------
+local state = ABLogic.NewDedupeState()
+local discard, isNew = ABLogic.DedupeDecision(state, 101, sig, 1000, 4, 1)
+check("first line allowed and new", discard == false and isNew == true)
+discard, isNew = ABLogic.DedupeDecision(state, 101, sig, 1000.2, 4, 1)
+check("same lineID replays decision, not new", discard == false and isNew == false)
+discard, isNew = ABLogic.DedupeDecision(state, 102, sig, 1001, 4, 1)
+check("identical new line inside window discarded", discard == true and isNew == true)
+discard, isNew = ABLogic.DedupeDecision(state, 103, sig, 1010, 4, 1)
+check("identical line after window allowed again", discard == false and isNew == true)
+discard = ABLogic.DedupeDecision(state, 104, sig2 .. "x", 1010, 4, 1)
+check("different signature allowed", discard == false)
+local state2 = ABLogic.NewDedupeState()
+ABLogic.DedupeDecision(state2, 201, sig, 0, 4, 2)
+check("allowedRepeats=2 lets the second identical line through",
+    ABLogic.DedupeDecision(state2, 202, sig, 1, 4, 2) == false)
+check("allowedRepeats=2 discards the third",
+    ABLogic.DedupeDecision(state2, 203, sig, 2, 4, 2) == true)
+
+-- --- Section/option resolution ---------------------------------------------------
+stubAddon.db = {}
+for key, value in pairs(defaults) do stubAddon.db[key] = value end
+check("blocker off when section off", stubAddon:OptionOn("duels", "blockDuels") == false)
+stubAddon.db.duelsOn = true
+stubAddon.db.blockDuels = true
+check("blocker on when section+option on", stubAddon:OptionOn("duels", "blockDuels") == true)
+stubAddon.db.enabled = false
+check("global pause overrides sections", stubAddon:OptionOn("duels", "blockDuels") == false)
+
+-- --- Native settings sync -----------------------------------------------------------
+local cvarValues = { Sound_EnablePetSounds = "1", profanityFilter = "0" }
+local cvarWrites = {}
+_G.C_CVar = {
+    GetCVar = function(name) return cvarValues[name] end,
+    GetCVarBool = function(name)
+        local v = cvarValues[name]
+        if v == nil then return nil end
+        return v == "1"
+    end,
+    SetCVar = function(name, value)
+        cvarWrites[name] = value
+        cvarValues[name] = tostring(value)
+        return true
+    end,
+}
+check("ping-sound option hidden where CVar absent", stubAddon:NativeOptionAvailable("mutePingSounds") == false)
+check("pet-sound option available where CVar exists", stubAddon:NativeOptionAvailable("mutePetSounds") == true)
+stubAddon:SyncNative("mutePetSounds", true)
+check("enabling stores prior and sets CVar off",
+    stubAddon.db._priorPetSounds == true and cvarValues.Sound_EnablePetSounds == "0")
+stubAddon:SyncNative("mutePetSounds", false)
+check("disabling restores prior and clears stored prior",
+    cvarValues.Sound_EnablePetSounds == "1" and stubAddon.db._priorPetSounds == nil)
+stubAddon:SyncNative("profanityFilter", true)
+check("profanity enable stores prior false and sets 1",
+    stubAddon.db._priorProfanityFilter == false and cvarValues.profanityFilter == "1")
+stubAddon:SyncNative("profanityFilter", false)
+check("profanity disable restores prior false",
+    cvarValues.profanityFilter == "0" and stubAddon.db._priorProfanityFilter == nil)
+
+print(string.format("\n%d passed, %d failed", passes, failures))
+os.exit(failures > 0 and 1 or 0)
