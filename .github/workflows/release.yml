@@ -151,6 +151,8 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: |
+          : "${CF_API_KEY:?Set CF_API_KEY before publishing a release tag}"
+          : "${WAGO_API_TOKEN:?Set WAGO_API_TOKEN before publishing a release tag}"
           node .framework-source/tools/release/publish-release.mjs \
             --toc "${ADDON}.toc" --archive "artifacts/${ADDON}-v${VERSION#v}.zip" \
             --tag "$GITHUB_REF_NAME" --release-type "$CHANNEL" \
