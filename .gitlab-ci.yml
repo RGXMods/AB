@@ -5,3 +5,16 @@ include:
   - project: rgxmods/warcraft/RGX-Framework
     ref: main
     file: /.gitlab/ci/addon.yml
+
+addon:tests:
+  stage: validate
+  image: alpine:3.23
+  script:
+    - apk add --no-cache lua5.1
+    - lua5.1 tests/ab_test.lua
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - when: on_success
+
+mirror:github:
+  needs: ["addon:validate", "addon:secrets", "addon:tests"]

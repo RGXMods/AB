@@ -12,3 +12,11 @@ AB is the successor to RGXBlocks. It is being developed with BLU's interface con
 - Canonical development: GitLab `rgxmods/warcraft/AB`
 
 The implementation inventory, supported client matrix, installation packages, and live-verification status are finalized through the v1.0.0 merge request. No stable release is implied by this repository initialization.
+
+## Release notes
+
+### v1.0.0
+
+- Added eight independently configurable blocker categories for WoW Forever and Classic Era.
+- Added a Settings grid with left-click navigation and right-click section toggles.
+- Added trusted-player exceptions and controls to restore native settings when blockers are disabled.

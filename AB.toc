@@ -9,5 +9,6 @@
 ## X-RGX-Framework-MinVersion: 2.17.7
 ## X-RGX-Contract-Format: 1
 ## SavedVariables: ABDB
+## X-Curse-Project-ID: 1867844
 
 AB.lua

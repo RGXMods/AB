@@ -1,8 +1,7 @@
 name: Package and Release
 
-# AB owns its release pipeline: it builds the GitHub release and posts the
-# release card. CurseForge packages tagged commits on its own, so there is
-# deliberately no CurseForge upload here (that would duplicate the file).
+# The protected GitLab tag is mirrored after validation. Publish the same
+# archive on GitHub and the configured stores; CurseForge auto-packaging is off.
 
 on:
   push:
@@ -37,6 +36,19 @@ jobs:
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check out RGX release tooling
+        uses: actions/checkout@v4
+        with:
+          repository: RGXMods/RGX-Framework
+          ref: 63efe069427e13ab0fb9109868ac4a1b27953f35
+          path: .framework-source
+          persist-credentials: false
+
       - name: Read addon metadata
         id: meta
         shell: bash
@@ -69,7 +81,8 @@ jobs:
         run: |
           tag="${GITHUB_REF#refs/tags/}"
           version="${{ steps.meta.outputs.version }}"
-          if [[ "${tag#v}" != "${version#v}" && "${tag%%-*}" != "${version#v}" ]]; then
+          base_tag="${tag%%-*}"
+          if [[ "${base_tag#v}" != "${version#v}" ]]; then
             echo "::error::Tag '$tag' does not match TOC version '$version'."
             exit 1
           fi
@@ -85,8 +98,10 @@ jobs:
           elif [[ -f "docs/CHANGES.md" ]]; then
             body="$(awk '/^## / { if (started) exit; started=1 } started' docs/CHANGES.md)"
           else
-            body="No changelog available."
+            body="$(awk '/^## / { if (started) exit; started=($0 == "## Release notes"); next } started' README.md)"
           fi
+          test -n "$body"
+          printf '%s\n' "$body" > "${RUNNER_TEMP}/release-notes.md"
 
           {
             echo "body<<EOF"
@@ -104,11 +119,10 @@ jobs:
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Package and release
-        uses: BigWigsMods/packager@master
-        env:
-          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
-          WAGO_API_TOKEN: ${{ vars.PUBLISH_WAGO == 'true' && secrets.WAGO_API_TOKEN || '' }}
+      - name: Build the release archive
+        run: |
+          npm --prefix .framework-source/tools/ci ci --no-audit --no-fund
+          node .framework-source/tools/release/build-addon-package.mjs . "${{ steps.meta.outputs.addon }}.toc" artifacts
 
       - name: Determine channel
         id: channel
@@ -127,8 +141,34 @@ jobs:
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "Channel: $channel"
 
+      - name: Publish to GitHub, CurseForge and Wago
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+          ADDON: ${{ steps.meta.outputs.addon }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CHANNEL: ${{ steps.channel.outputs.channel }}
+        run: |
+          node .framework-source/tools/release/publish-release.mjs \
+            --toc "${ADDON}.toc" --archive "artifacts/${ADDON}-v${VERSION#v}.zip" \
+            --tag "$GITHUB_REF_NAME" --release-type "$CHANNEL" \
+            --changelog-file "${RUNNER_TEMP}/release-notes.md" --out artifacts
+
+      - name: Publish stable release to WoWInterface
+        if: startsWith(github.ref, 'refs/tags/') && steps.channel.outputs.channel == 'release'
+        env:
+          WOWI_API_TOKEN: ${{ secrets.WOWI_API_TOKEN }}
+          ADDON: ${{ steps.meta.outputs.addon }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          node .framework-source/tools/release/publish-wowinterface.mjs \
+            --toc "${ADDON}.toc" --archive "artifacts/${ADDON}-v${VERSION#v}.zip" \
+            --changelog-file "${RUNNER_TEMP}/release-notes.md"
+
       - name: Discord notification
-        if: ${{ success() }}
+        if: success() && startsWith(github.ref, 'refs/tags/')
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           SUMMARY: ${{ steps.changelog.outputs.summary }}
@@ -156,7 +196,7 @@ jobs:
             --arg summary "$SUMMARY" \
             --arg footer "RGX Mods • ${label}" \
             --arg timestamp "$TIMESTAMP" \
-            --arg logo "https://raw.githubusercontent.com/RGXMods/RGX-Framework/main/media/logo.png" \
+            --arg logo "https://raw.githubusercontent.com/RGXMods/RGXProfessions/main/Media/RGXLogo.png" \
             --argjson colour "$colour" \
             '{username: "RGX Releases", avatar_url: $logo,
               embeds: [{title: $title, url: $url, description: $description,
