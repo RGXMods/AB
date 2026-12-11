@@ -1,0 +1,168 @@
+name: Package and Release
+
+# AB owns its release pipeline: it builds the GitHub release and posts the
+# release card. CurseForge packages tagged commits on its own, so there is
+# deliberately no CurseForge upload here (that would duplicate the file).
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta*'
+      - 'v[0-9]+.[0-9]+.[0-9]+-alpha*'
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Release channel to publish
+        required: true
+        default: release
+        type: choice
+        options:
+          - release
+          - beta
+          - alpha
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Clone project
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Read addon metadata
+        id: meta
+        shell: bash
+        env:
+          ADDON_NAME: AB
+          DISPLAY_NAME: Annoyance Blocker
+        run: |
+          addon="${ADDON_NAME:?ADDON_NAME is required}"
+          toc="${addon}.toc"
+          if [[ ! -f "$toc" ]]; then
+            echo "::error::$toc not found."
+            exit 1
+          fi
+
+          version="$(grep -oP '^## Version:\s*\K.*' "$toc" || true)"
+          if [[ -z "$version" ]]; then
+            echo "::error::$toc has no ## Version."
+            exit 1
+          fi
+
+          echo "addon=$addon" >> "$GITHUB_OUTPUT"
+          echo "display=${DISPLAY_NAME:-$addon}" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_OUTPUT"
+          echo "Resolved $addon $version"
+
+      - name: Verify tag matches the TOC
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          version="${{ steps.meta.outputs.version }}"
+          if [[ "${tag#v}" != "${version#v}" && "${tag%%-*}" != "${version#v}" ]]; then
+            echo "::error::Tag '$tag' does not match TOC version '$version'."
+            exit 1
+          fi
+
+      - name: Extract changelog
+        id: changelog
+        shell: bash
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          short="${version#v}"
+          if [[ -f "docs/changelogs/${short}.md" ]]; then
+            body="$(cat "docs/changelogs/${short}.md")"
+          elif [[ -f "docs/CHANGES.md" ]]; then
+            body="$(awk '/^## / { if (started) exit; started=1 } started' docs/CHANGES.md)"
+          else
+            body="No changelog available."
+          fi
+
+          {
+            echo "body<<EOF"
+            echo "$body"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          summary="$(echo "$body" | grep -E '^[-*]|^\*\*' | head -20 | sed 's/^\*\*[^*]*\*\*[[:space:]]*//')"
+          if ((${#summary} > 980)); then
+            summary="${summary:0:977}..."
+          fi
+          {
+            echo "summary<<EOF"
+            echo "$summary"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Package and release
+        uses: BigWigsMods/packager@master
+        env:
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          WAGO_API_TOKEN: ${{ vars.PUBLISH_WAGO == 'true' && secrets.WAGO_API_TOKEN || '' }}
+
+      - name: Determine channel
+        id: channel
+        shell: bash
+        env:
+          REQUESTED: ${{ github.event.inputs.release_type }}
+        run: |
+          channel="${REQUESTED}"
+          if [[ -z "$channel" ]]; then
+            case "${GITHUB_REF}" in
+              *-alpha*) channel=alpha ;;
+              *-beta*)  channel=beta ;;
+              *)        channel=release ;;
+            esac
+          fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "Channel: $channel"
+
+      - name: Discord notification
+        if: ${{ success() }}
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          SUMMARY: ${{ steps.changelog.outputs.summary }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DISPLAY: ${{ steps.meta.outputs.display }}
+          TIMESTAMP: ${{ steps.meta.outputs.timestamp }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          [[ -z "$DISCORD_WEBHOOK" ]] && exit 0
+
+          channel="${{ steps.channel.outputs.channel }}"
+          case "$channel" in
+            beta)  colour=16744448; label="Beta Build" ;;
+            alpha) colour=9109504;  label="Alpha Build" ;;
+            *)     colour=385018;   label="Stable Release" ;;
+          esac
+
+          url="https://github.com/${REPO}/releases/tag/${{ github.ref_name }}"
+
+          jq -n \
+            --arg title "RGX | ${DISPLAY} ${VERSION}" \
+            --arg url "$url" \
+            --arg description "A new ${label,,} is live." \
+            --arg summary "$SUMMARY" \
+            --arg footer "RGX Mods • ${label}" \
+            --arg timestamp "$TIMESTAMP" \
+            --arg logo "https://raw.githubusercontent.com/RGXMods/RGX-Framework/main/media/logo.png" \
+            --argjson colour "$colour" \
+            '{username: "RGX Releases", avatar_url: $logo,
+              embeds: [{title: $title, url: $url, description: $description,
+                        color: $colour,
+                        fields: [{name: "What''s New", value: ($summary // "See the release page."), inline: false}],
+                        footer: {text: $footer}, timestamp: $timestamp}]}' > payload.json
+
+          curl -s -o /dev/null -w "%{http_code}\n" \
+            -H "Content-Type: application/json" -X POST -d @payload.json "$DISCORD_WEBHOOK"
