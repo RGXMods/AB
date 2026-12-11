@@ -1118,6 +1118,11 @@ function addon:BuildOptionsPanel()
         content = function(frame) self:BuildDebugTab(frame) end,
     }
 
+    local function openDebug()
+        self._currentTab = #tabs
+        self.panel:SelectTab(#tabs)
+    end
+    local debugIcon = "Interface\\Icons\\INV_Misc_Wrench_01"
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
@@ -1126,23 +1131,24 @@ function addon:BuildOptionsPanel()
         width = 840,
         height = 500,
         maxPerRow = 6,
+        headerAction = {
+            icon = debugIcon, tooltip = "Open AB diagnostics", onClick = openDebug,
+        },
         theme = { primary = { 0.02, 0.87, 1 } },
         tabs = tabs,
     })
 
-    if self.panel._versionText then
+    self._debugWrench = self.panel.headerActionButton
+    if not self._debugWrench and self.panel._versionText then
         self._debugWrench = UI:CreateConfigButton(self.panel._versionText, {
             width = 18, height = 18, x = 6,
             tooltip = "Open AB diagnostics",
-            onClick = function()
-                self._currentTab = #tabs
-                self.panel:SelectTab(#tabs)
-            end,
+            onClick = openDebug,
         })
-        self._debugWrench.gear:SetTexture("Interface\\Icons\\INV_Misc_Wrench_01")
+        self._debugWrench.gear:SetTexture(debugIcon)
         self._debugWrench.gear:SetTexCoord(0, 1, 0, 1)
-        self:SetDebugActive(false)
     end
+    self:SetDebugActive(false)
 
     -- The wrench reflects whichever page is selected, including selections the
     -- framework makes itself (panel open, tab click, wrench click).
