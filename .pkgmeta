@@ -1,0 +1,18 @@
+package-as: AB
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
+  - .gitignore
+  - .gitlab-ci.yml
+  - .pkgmeta
+  - AGENTS.md
+  - README.md
+  - docs
+  - tests
+  - tools
+
+manual-changelog:
+  filename: docs/CHANGES.md
+  markup-type: markdown
