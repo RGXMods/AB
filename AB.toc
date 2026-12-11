@@ -1,6 +1,6 @@
 ## Interface: 11509,16001
 ## Version: 1.0.0
-## Title: |cff05dffaRGX|r |cffffffffAnnoyance Blocker!|r
+## Title: |cff05dffaRGX|r |cffffffff| Annoyance Blocker|r
 ## Notes: Block unwanted duels, invites, friend and trade requests, chat spam, popups, alerts, cinematics, and annoying sounds. Less noise. More gameplay. |n|r  |cff05dffa/rgxab -|r Open options panel
 ## Author: DonnieDice
 ## Category: RGX

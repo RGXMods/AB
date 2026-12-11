@@ -1,5 +1,5 @@
 --=====================================================================================
--- RGX | Annoyance Blocker! (AB) — an ad blocker for World of Warcraft.
+-- RGX | Annoyance Blocker (AB) — an ad blocker for World of Warcraft.
 --
 -- Less noise. More gameplay. Successor to RGXBlocks; the duel / party-invite /
 -- friend-request / shared-quest decline patterns descend from Leatrix Plus via
@@ -73,7 +73,7 @@ ABLogic.SECTIONS = {
     },
     {
         key = "groups", title = "Groups", master = "groupsOn", primary = "blockPartyInvites",
-        icon = "Interface\\Icons\\Ability_RaidFrame_Party",
+        icon = "Interface\\Icons\\INV_Misc_GroupLooking",
         blurb = "Control who can pull you into a group. Trusted-player exceptions live on the Social page.",
         options = {
             { key = "blockPartyInvites", label = "Decline party and raid invites", desc = "Declines group invitations from players who are not trusted." },
@@ -128,7 +128,7 @@ ABLogic.SECTIONS = {
     },
     {
         key = "sounds", title = "Sounds", master = "soundsOn", primary = "mutePetSounds",
-        icon = "Interface\\Icons\\INV_Misc_Headphone_01",
+        icon = "Interface\\Icons\\Spell_Holy_Silence",
         blurb = "Uses Blizzard's own sound settings. Previous values are restored when an option is turned off.",
         options = {
             { key = "mutePetSounds", label = "Mute pet sounds", desc = "Turns off companion and battle pet sounds (Sound_EnablePetSounds)." },
@@ -318,7 +318,7 @@ local addon = RGXAddon "AB" {
     brand = "05dffa",
     slash = { "rgxab", handler = addonHandleSlash },
     minimap = false,
-    title = "|cff05dffaRGX|r |cffffffffAnnoyance Blocker!|r",
+    title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
 
     db = OPTIONS_DEFAULTS,
 
@@ -861,15 +861,14 @@ function addon:BuildGeneralTab(frame)
     gridCard.flow:Add(hint, { fill = true })
 
     local grid = CreateFrame("Frame", nil, gridCard.content)
-    grid:SetHeight(112)
+    local GRID_COLUMNS, GRID_BUTTON_HEIGHT, GRID_GAP = 4, 48, 8
+    grid:SetHeight(GRID_BUTTON_HEIGHT * 2 + GRID_GAP)
     gridCard.flow:Add(grid, { fill = true })
-    local buttonWidth, buttonHeight, gap = 136, 48, 8
+    local gridButtons = {}
     for index, section in ipairs(ABLogic.SECTIONS) do
-        local col = (index - 1) % 4
-        local row = math.floor((index - 1) / 4)
         local button = CreateFrame("Button", nil, grid, "BackdropTemplate")
-        button:SetSize(buttonWidth, buttonHeight)
-        button:SetPoint("TOPLEFT", grid, "TOPLEFT", col * (buttonWidth + gap), -row * (buttonHeight + gap))
+        button:SetSize(120, GRID_BUTTON_HEIGHT)
+        gridButtons[index] = button
         button:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
             edgeFile = "Interface\\Buttons\\WHITE8x8",
@@ -913,9 +912,28 @@ function addon:BuildGeneralTab(frame)
         end)
     end
 
+    local function LayoutGrid()
+        local width = grid:GetWidth()
+        if width <= 0 then return end
+        local buttonWidth = math.floor((width - (GRID_COLUMNS - 1) * GRID_GAP) / GRID_COLUMNS)
+        if buttonWidth < 80 then buttonWidth = 80 end
+        for index, button in ipairs(gridButtons) do
+            local col = (index - 1) % GRID_COLUMNS
+            local row = math.floor((index - 1) / GRID_COLUMNS)
+            button:SetSize(buttonWidth, GRID_BUTTON_HEIGHT)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", grid, "TOPLEFT",
+                col * (buttonWidth + GRID_GAP), -row * (GRID_BUTTON_HEIGHT + GRID_GAP))
+        end
+    end
+    LayoutGrid()
+    grid:HookScript("OnSizeChanged", LayoutGrid)
+
     for _, card in ipairs({ general, stats, gridCard }) do card:AutoHeight() end
-    for _, flow in ipairs(flows) do flow:Apply() end
-    frame:SetContentHeight(330)
+    local used = 0
+    for _, flow in ipairs(flows) do used = math.max(used, flow:Apply()) end
+    LayoutGrid()
+    frame:SetContentHeight(math.max(330, used + 8))
 end
 
 function addon:BuildSectionTab(frame, section)
@@ -1036,12 +1054,13 @@ end
 
 function addon:SetDebugActive(active)
     if not self._debugWrench or not self._debugWrench.gear then return end
+    -- Keep the wrench legible on the dark header: full-colour grey when idle,
+    -- brand cyan while the Debug page is open.
+    self._debugWrench.gear:SetDesaturated(active and false or true)
     if active then
-        self._debugWrench.gear:SetDesaturated(false)
         self._debugWrench.gear:SetVertexColor(0.2, 0.85, 1)
     else
-        self._debugWrench.gear:SetDesaturated(true)
-        self._debugWrench.gear:SetVertexColor(0.55, 0.55, 0.55)
+        self._debugWrench.gear:SetVertexColor(0.82, 0.82, 0.82)
     end
 end
 
@@ -1101,12 +1120,12 @@ function addon:BuildOptionsPanel()
 
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
-        title = "|cff05dffaRGX|r |cffffffffAnnoyance Blocker!|r",
-        icon = ABLogic.SECTIONS[4].icon,
+        title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
+        icon = "Interface\\Icons\\Spell_Holy_Silence",
         subtitle = "Less noise. More gameplay.",
-        width = 840,
+        width = 1140,
         height = 500,
-        maxPerRow = 3,
+        maxPerRow = #tabs,
         theme = { primary = { 0.02, 0.87, 1 } },
         tabs = tabs,
     })
