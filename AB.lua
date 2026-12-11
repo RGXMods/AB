@@ -1082,7 +1082,7 @@ function addon:BuildDebugTab(frame)
     })
     card.flow:Add(copy)
     card:AutoHeight()
-    frame:SetContentHeight(330)
+    frame:SetContentHeight(math.max(330, card:GetHeight() + 10))
     frame:HookScript("OnShow", function() self:SetDebugActive(true) end)
     frame:HookScript("OnHide", function() self:SetDebugActive(false) end)
 end
@@ -1123,9 +1123,9 @@ function addon:BuildOptionsPanel()
         title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
         icon = "Interface\\Icons\\Spell_Holy_Silence",
         subtitle = "Less noise. More gameplay.",
-        width = 1140,
+        width = 840,
         height = 500,
-        maxPerRow = #tabs,
+        maxPerRow = 6,
         theme = { primary = { 0.02, 0.87, 1 } },
         tabs = tabs,
     })
@@ -1142,6 +1142,16 @@ function addon:BuildOptionsPanel()
         self._debugWrench.gear:SetTexture("Interface\\Icons\\INV_Misc_Wrench_01")
         self._debugWrench.gear:SetTexCoord(0, 1, 0, 1)
         self:SetDebugActive(false)
+    end
+
+    -- The wrench reflects whichever page is selected, including selections the
+    -- framework makes itself (panel open, tab click, wrench click).
+    if type(self.panel.SelectTab) == "function" then
+        local baseSelectTab = self.panel.SelectTab
+        self.panel.SelectTab = function(panel, index)
+            baseSelectTab(panel, index)
+            self:SetDebugActive(index == #tabs)
+        end
     end
 end
 
