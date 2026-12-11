@@ -861,14 +861,18 @@ function addon:BuildGeneralTab(frame)
     gridCard.flow:Add(hint, { fill = true })
 
     local grid = CreateFrame("Frame", nil, gridCard.content)
-    local GRID_COLUMNS, GRID_BUTTON_HEIGHT, GRID_GAP = 4, 48, 8
-    grid:SetHeight(GRID_BUTTON_HEIGHT * 2 + GRID_GAP)
+    local columnsPerRow, buttonHeight, gap = 4, 55, 6
+    local gridFlow = UI:CreateFlowLayout(grid, { gap = gap })
     gridCard.flow:Add(grid, { fill = true })
-    local gridButtons = {}
+    local row = {}
     for index, section in ipairs(ABLogic.SECTIONS) do
         local button = CreateFrame("Button", nil, grid, "BackdropTemplate")
-        button:SetSize(120, GRID_BUTTON_HEIGHT)
-        gridButtons[index] = button
+        button:SetHeight(buttonHeight)
+        row[#row + 1] = { child = button, fill = true }
+        if index % columnsPerRow == 0 or index == #ABLogic.SECTIONS then
+            gridFlow:AddRow(row, { height = buttonHeight })
+            row = {}
+        end
         button:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
             edgeFile = "Interface\\Buttons\\WHITE8x8",
@@ -876,13 +880,15 @@ function addon:BuildGeneralTab(frame)
         })
         local icon = button:CreateTexture(nil, "ARTWORK")
         icon:SetSize(16, 16)
-        icon:SetPoint("TOPLEFT", 8, -6)
+        icon:SetPoint("TOP", 0, -5)
         icon:SetTexture(section.icon)
         local title = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        title:SetPoint("LEFT", icon, "RIGHT", 5, 0)
+        title:SetPoint("TOPLEFT", button, "TOPLEFT", 3, -24)
+        title:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -24)
+        title:SetJustifyH("CENTER")
         title:SetText(section.title)
         local state = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        state:SetPoint("BOTTOMLEFT", 8, 5)
+        state:SetPoint("BOTTOM", 0, 5)
         local sectionOn = self.db[section.master] == true and self.db.enabled ~= false
         state:SetText(sectionOn and "ON" or "OFF")
         if sectionOn then
@@ -912,27 +918,13 @@ function addon:BuildGeneralTab(frame)
         end)
     end
 
-    local function LayoutGrid()
-        local width = grid:GetWidth()
-        if width <= 0 then return end
-        local buttonWidth = math.floor((width - (GRID_COLUMNS - 1) * GRID_GAP) / GRID_COLUMNS)
-        if buttonWidth < 80 then buttonWidth = 80 end
-        for index, button in ipairs(gridButtons) do
-            local col = (index - 1) % GRID_COLUMNS
-            local row = math.floor((index - 1) / GRID_COLUMNS)
-            button:SetSize(buttonWidth, GRID_BUTTON_HEIGHT)
-            button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", grid, "TOPLEFT",
-                col * (buttonWidth + GRID_GAP), -row * (GRID_BUTTON_HEIGHT + GRID_GAP))
-        end
-    end
-    LayoutGrid()
-    grid:HookScript("OnSizeChanged", LayoutGrid)
+    grid:SetHeight(gridFlow:Apply())
+    grid:HookScript("OnSizeChanged", function() gridFlow:Apply() end)
 
     for _, card in ipairs({ general, stats, gridCard }) do card:AutoHeight() end
     local used = 0
     for _, flow in ipairs(flows) do used = math.max(used, flow:Apply()) end
-    LayoutGrid()
+    gridFlow:Apply()
     frame:SetContentHeight(math.max(330, used + 8))
 end
 
