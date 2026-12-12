@@ -1121,7 +1121,7 @@ function addon:BuildOptionsPanel()
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
-        icon = "Interface\\Icons\\Spell_Holy_Silence",
+        icon = "Interface\\AddOns\\RGX-Framework\\media\\square.tga",
         subtitle = "Less noise. More gameplay.",
         width = 840,
         height = 500,
