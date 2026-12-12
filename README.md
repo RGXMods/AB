@@ -8,12 +8,13 @@ AB is the successor to RGXBlocks. It is being developed with BLU's interface con
 
 - Slash commands: `/ab` where that command is not already owned by Blizzard, and `/rgxab` everywhere. In `esES` and `esMX`, use `/rgxab` because Blizzard assigns `/ab` to raid warning.
 - SavedVariables: `ABDB`
-- Initial target version: `1.0.0`
 - Canonical development: GitLab `rgxmods/warcraft/AB`
 
-The implementation inventory, supported client matrix, installation packages, and live-verification status are finalized through the v1.0.0 merge request. No stable release is implied by this repository initialization.
-
 ## Release notes
+
+### v1.0.1
+
+- Fit all eight category tiles and their labels inside Blizzard Settings.
 
 ### v1.0.0
 
