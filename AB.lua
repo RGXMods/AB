@@ -1115,18 +1115,48 @@ function addon:BuildOptionsPanel()
         self.panel:SelectTab(#tabs)
     end
     local debugIcon = "Interface\\Icons\\INV_Misc_Wrench_01"
+    local Design = _G.RGXDesign
+    local brandObj
+    if Design and type(Design.RegisterBrand) == "function" then
+        local ok, value = pcall(function()
+            return Design:RegisterBrand("AB", {
+                primary = { 0.02, 0.87, 1 },
+                accent  = { 0.55, 0.82, 1 },
+            }, nil)
+        end)
+        if ok then brandObj = value end
+    end
+    local brandTheme = { primary = { 0.02, 0.87, 1 }, accent = { 0.55, 0.82, 1 } }
+    local function banner(frame)
+        UI:CreateLabel(frame, {
+            text = "Block unwanted requests, chat spam, popups, cinematics and noise — all independently configurable.",
+            width = 720, color = "normal",
+        }):SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -22)
+        UI:CreateLabel(frame, {
+            text = "Less noise. More gameplay.",
+            width = 720, color = "muted",
+        }):SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -44)
+    end
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
+        addonBrand = brandObj,
         title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
+        sidebarTitle = "Annoyance Blocker",
         icon = "Interface\\AddOns\\RGX-Framework\\media\\square.tga",
         subtitle = "Less noise. More gameplay.",
+        author = "DonnieDice",
         width = 840,
-        height = 500,
+        height = 690,
         maxPerRow = 6,
+        openInSettings = true,
+        registerInSettings = true,
+        closeButton = false,
+        bannerHeight = 74,
+        banner = banner,
         headerAction = {
             icon = debugIcon, tooltip = "Open AB diagnostics", onClick = openDebug,
         },
-        theme = { primary = { 0.02, 0.87, 1 } },
+        theme = brandTheme,
         tabs = tabs,
     })
 
