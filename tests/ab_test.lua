@@ -51,6 +51,54 @@ local defaults = capturedOpts.db
 check("safe defaults: global on, every section and blocker off",
     defaults.enabled == true and defaults.blockAll == false)
 local ABLogic = stubAddon.ABLogic
+
+-- --- Options navigation (BLU-family layout) ----------------------------------
+local NAV_ROWS, NAV_COLS = 2, 4
+local seen = {}
+local keys = 0
+for _, entry in ipairs(ABLogic.NAV or {}) do
+    keys = keys + 1
+    check("NAV entry " .. tostring(entry.key) .. " is unique", seen[entry.key] == nil)
+    seen[entry.key] = true
+    check("NAV entry " .. tostring(entry.key) .. " is inside the 2x4 grid",
+        entry.row >= 1 and entry.row <= NAV_ROWS and entry.col >= 1 and entry.col <= NAV_COLS)
+end
+check("NAV covers every section exactly once", keys == #ABLogic.SECTIONS)
+for _, section in ipairs(ABLogic.SECTIONS) do
+    check("NAV contains section " .. section.key, seen[section.key] == true)
+end
+check("NAV has no Debug entry", seen.debug == nil and seen.profiles == nil and seen.general == nil)
+
+for _, width in ipairs({ 600, 682, 840 }) do
+    local layout = ABLogic.ComputeNavLayout(width)
+    check("layout " .. width .. ": 8 tiles", #layout.tiles == 8)
+    check("layout " .. width .. ": two rows by four columns",
+        layout.rows == 2 and layout.tiles[8].row == 2 and layout.tiles[8].col == 4)
+    local first = layout.tiles[1]
+    for _, tile in ipairs(layout.tiles) do
+        check("layout " .. width .. ": equal tile widths", math.abs(tile.width - first.width) < 1e-6)
+        check("layout " .. width .. ": tile height 31", math.abs(tile.height - 31) < 1e-6)
+    end
+    check("layout " .. width .. ": horizontal gap 5",
+        math.abs(layout.tiles[2].x - (first.x + first.width + 5)) < 1e-6)
+    check("layout " .. width .. ": vertical gap 5",
+        math.abs(layout.tiles[5].y - (first.y - 31 - 5)) < 1e-6)
+    local last = layout.tiles[4]
+    check("layout " .. width .. ": last right edge at width - 17",
+        math.abs((last.x + last.width) - (width - 17)) < 1e-6)
+    check("layout " .. width .. ": tiles start 9 units after the divider",
+        math.abs(first.x - (layout.dividerX + 9)) < 1e-6)
+    check("layout " .. width .. ": management x is 11", math.abs(layout.management[1].x - 11) < 1e-6)
+    check("layout " .. width .. ": management heights equal",
+        math.abs(layout.management[1].height - layout.management[2].height) < 1e-6)
+    check("layout " .. width .. ": management gap 2",
+        math.abs((layout.management[1].y - layout.management[1].height) - layout.management[2].y - 2) < 1e-6)
+    check("layout " .. width .. ": management shares the top tile-row edge",
+        math.abs(layout.management[1].y - first.y) < 1e-6)
+    check("layout " .. width .. ": management shares the bottom tile-row edge",
+        math.abs((layout.management[2].y - layout.management[2].height) - (layout.tiles[5].y - 31)) < 1e-6)
+    check("layout " .. width .. ": nav height is block + 2 * 10", math.abs(layout.height - (67 + 20)) < 1e-6)
+end
 check("ABLogic module attached", type(ABLogic) == "table" and type(ABLogic.IsTrusted) == "function")
 
 -- --- Section registry vs defaults --------------------------------------------
@@ -145,6 +193,47 @@ check("allowedRepeats=2 discards the third",
     ABLogic.DedupeDecision(state2, 203, sig, 2, 4, 2) == true)
 
 -- --- Section/option resolution ---------------------------------------------------
+
+-- --- Panel opts contract (UI stub) -------------------------------------------
+-- The nav block replaces the framework strip, so the panel must ask for
+-- hideTabRow = true and expose exactly one header action (the debug button).
+local capturedPanelOpts
+local function anyFrame()
+    local t = {}
+    return setmetatable(t, { __index = function(self, key)
+        local value = function() return anyFrame() end
+        rawset(self, key, value)
+        return value
+    end })
+end
+local fakeUI = {}
+function fakeUI:CreateOptionsPanel(opts)
+    capturedPanelOpts = opts
+    local panel = anyFrame()
+    panel.InvalidateAllTabs = function() end
+    panel.Refresh = function() end
+    panel.SelectTab = function() end
+    panel.bannerFrame = false -- the banner callback is not exercised here
+    return panel
+end
+local oldGetUI = _G.RGXFramework.GetUI
+_G.RGXFramework.GetUI = function() return fakeUI end
+_G.RGXDesign = nil
+local okBuild, buildErr = pcall(function() stubAddon:BuildOptionsPanel() end)
+check("options panel builds against the UI stub" .. (okBuild and "" or (": " .. tostring(buildErr))), okBuild)
+if capturedPanelOpts then
+    check("panel asks the framework to hide its tab strip", capturedPanelOpts.hideTabRow == true)
+    check("panel leaves the header action to the framework default", capturedPanelOpts.headerAction == nil)
+    check("panel wires the header debug action", type(capturedPanelOpts.onDebug) == "function")
+    local debugTabs = 0
+    for _, tab in ipairs(capturedPanelOpts.tabs or {}) do
+        if tab.text == "Debug" then debugTabs = debugTabs + 1 end
+    end
+    check("Debug stays a page without a second navigation entry", debugTabs == 1)
+    check("no navigation tile is labelled Debug", seen.debug == nil)
+end
+_G.RGXFramework.GetUI = oldGetUI
+
 stubAddon.db = {}
 for key, value in pairs(defaults) do stubAddon.db[key] = value end
 check("blocker off when section off", stubAddon:OptionOn("duels", "blockDuels") == false)
