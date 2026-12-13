@@ -49,9 +49,9 @@ addonNS = addonNS or {}
 
 local RGX = _G.RGXFramework
 if type(RGX) ~= "table" or type(RGX.RequireContract) ~= "function" then
-    error("AB requires RGX-Framework 2.17.7 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
+    error("AB requires RGX-Framework 2.28.2 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
 end
-RGX:RequireContract("AB", 1, "2.17.7")
+RGX:RequireContract("AB", 1, "2.28.2")
 
 --------------------------------------------------------------------------------
 -- Pure logic (no WoW calls: offline-testable)
@@ -781,27 +781,38 @@ function addon:ToggleSection(sectionKey)
         self.db[section.primary] = true
     end
     self:SyncAllNative()
-    if self.panel then
-        self.panel:InvalidateAllTabs()
-        self.panel:Refresh()
-        if not turningOn and self._currentTab == self:TabIndexForSection(sectionKey) then
-            self:GoGeneral()
+    self:RefreshPanel()
+    if not turningOn and self._currentPageId == sectionKey then
+        self:SelectPage("general")
+    end
+end
+
+function addon:TabIndexById()
+    if not self._tabIndexById then
+        local map = { general = 1 }
+        for index, section in ipairs(ABLogic.SECTIONS) do
+            map[section.key] = index + 1
         end
+        map.profiles = #ABLogic.SECTIONS + 2
+        map.debug = #ABLogic.SECTIONS + 3
+        self._tabIndexById = map
     end
+    return self._tabIndexById
 end
 
-function addon:TabIndexForSection(sectionKey)
-    for index, section in ipairs(ABLogic.SECTIONS) do
-        if section.key == sectionKey then return index + 1 end
-    end
-    return 1
+function addon:SelectPage(id)
+    local index = self:TabIndexById()[id]
+    if not index or not self.panel then return end
+    self._currentPageId = id
+    self.panel:SelectTab(index)
+    self:UpdateNavHighlight()
 end
 
-function addon:GoGeneral()
-    self._currentTab = 1
-    if self.panel and self.panel.SelectTab then
-        self.panel:SelectTab(1)
-    end
+function addon:RefreshPanel()
+    if not self.panel then return end
+    self.panel:InvalidateAllTabs()
+    self.panel:Refresh()
+    self:UpdateNavHighlight()
 end
 
 function addon:StatsText()
@@ -818,6 +829,28 @@ function addon:StatsText()
     }, "\n")
 end
 
+-- Per-section totals for the Activity card. Sounds has no counter, so it is
+-- absent here and gets no row.
+ABLogic.ACTIVITY_KEYS = {
+    duels = { "duels" },
+    groups = { "partyInvites" },
+    social = { "friendRequests", "trades", "sharedQuests" },
+    chat = { "chatDuplicates", "friendSpam" },
+    popups = { "readyChecks" },
+    alerts = { "bossEmotes", "raidWarnings" },
+    movies = { "cinematics", "movies" },
+}
+
+function ABLogic.ActivityTotal(stats, sectionKey)
+    local keys = ABLogic.ACTIVITY_KEYS[sectionKey]
+    if not keys then return nil end
+    local total = 0
+    for _, key in ipairs(keys) do
+        total = total + (tonumber(stats and stats[key]) or 0)
+    end
+    return total
+end
+
 function addon:BuildGeneralTab(frame)
     local UI = assert(_G.RGXFramework:GetUI())
     local canvas = frame._rgxCanvas or frame
@@ -826,105 +859,53 @@ function addon:BuildGeneralTab(frame)
     for index, column in ipairs(columns) do
         flows[index] = UI:CreateFlowLayout(column, { gap = 10 })
     end
-    local function addCard(column, title)
-        local card = UI:CreateCard(columns[column], { title = title })
-        flows[column]:Add(card, { fill = true })
-        return card
+
+    local general = UI:CreateCard(columns[1], {
+        title = "General",
+        switch = {
+            storage = self.db, key = "enabled", default = true,
+            onChange = function()
+                self:SyncAllNative()
+                self:RefreshPanel()
+            end,
+        },
+    })
+    flows[1]:Add(general, { fill = true })
+    general.flow:Add(UI:CreateLabel(general.content, {
+        text = "Block unwanted requests, chat spam, popups, cinematics and noise, all independently configurable.",
+        size = "small", color = "muted", wrap = true,
+    }), { fill = true })
+    general.flow:Add(UI:CreateLabel(general.content, {
+        text = "Every blocker is off until you enable its section. AB only ever declines or hides - it never accepts anything for you.",
+        size = "small", color = "muted", wrap = true,
+    }), { fill = true })
+
+    local activity = UI:CreateCard(columns[2], { title = "Activity" })
+    flows[2]:Add(activity, { fill = true })
+    activity.flow:Add(UI:CreateLabel(activity.content, {
+        text = "Blocked so far, by section.", size = "small", color = "muted", wrap = true,
+    }), { fill = true })
+    for _, entry in ipairs(ABLogic.NAV) do
+        local section = ABLogic.SECTION_BY_KEY[entry.key]
+        local total = ABLogic.ActivityTotal(self.db.stats, entry.key)
+        if section and total then
+            local row = CreateFrame("Frame", nil, activity.content)
+            row:SetHeight(18)
+            UI:CreateLabel(row, { text = section.title, size = "normal", color = "normal" }):SetPoint("LEFT", 0, 0)
+            local value = UI:CreateLabel(row, {
+                text = (self.db[section.master] == true) and tostring(total) or "off",
+                size = "normal", color = "normal",
+            })
+            value:SetPoint("RIGHT", 0, 0)
+            if self.db[section.master] ~= true then value:SetTextColor(0.55, 0.55, 0.55) end
+            activity.flow:Add(row, { fill = true })
+        end
     end
 
-    local general = addCard(1, "General")
-    local master = UI:CreateSwitch(general.content, {
-        key = "enabled", label = "Enable Annoyance Blocker", storage = self.db, default = true,
-        onChange = function()
-            self:SyncAllNative()
-            if self.panel then self.panel:InvalidateAllTabs(); self.panel:Refresh() end
-        end,
-    })
-    general.flow:Add(master, { fill = true })
-    local note = UI:CreateLabel(general.content, {
-        text = "Every blocker is off until you enable its section. AB only ever declines or hides — it never accepts anything for you.",
-        size = "small", color = "muted", wrap = true,
-    })
-    general.flow:Add(note, { fill = true })
-
-    local stats = addCard(1, "Activity")
-    local statsLabel = UI:CreateLabel(stats.content, {
-        text = self:StatsText(), size = "small", color = "muted", wrap = true,
-    })
-    stats.flow:Add(statsLabel, { fill = true })
-
-    local gridCard = addCard(2, "Categories")
-    local hint = UI:CreateLabel(gridCard.content, {
-        text = "Click a category to open it. Right-click to enable or disable the whole section.",
-        size = "small", color = "muted", wrap = true,
-    })
-    gridCard.flow:Add(hint, { fill = true })
-
-    local grid = CreateFrame("Frame", nil, gridCard.content)
-    local columnsPerRow, buttonHeight, gap = 4, 55, 6
-    local gridFlow = UI:CreateFlowLayout(grid, { gap = gap })
-    gridCard.flow:Add(grid, { fill = true })
-    local row = {}
-    for index, section in ipairs(ABLogic.SECTIONS) do
-        local button = CreateFrame("Button", nil, grid, "BackdropTemplate")
-        button:SetHeight(buttonHeight)
-        row[#row + 1] = { child = button, fill = true }
-        if index % columnsPerRow == 0 or index == #ABLogic.SECTIONS then
-            gridFlow:AddRow(row, { height = buttonHeight })
-            row = {}
-        end
-        button:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8x8",
-            edgeFile = "Interface\\Buttons\\WHITE8x8",
-            edgeSize = 1,
-        })
-        local icon = button:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(16, 16)
-        icon:SetPoint("TOP", 0, -5)
-        icon:SetTexture(section.icon)
-        local title = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        title:SetPoint("TOPLEFT", button, "TOPLEFT", 3, -24)
-        title:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -24)
-        title:SetJustifyH("CENTER")
-        title:SetText(section.title)
-        local state = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        state:SetPoint("BOTTOM", 0, 5)
-        local sectionOn = self.db[section.master] == true and self.db.enabled ~= false
-        state:SetText(sectionOn and "ON" or "OFF")
-        if sectionOn then
-            state:SetTextColor(0.35, 0.9, 0.5)
-            button:SetBackdropBorderColor(0.35, 0.65, 0.4, 1)
-        else
-            state:SetTextColor(0.55, 0.55, 0.55)
-            button:SetBackdropBorderColor(0.22, 0.25, 0.28, 1)
-        end
-        button:SetBackdropColor(0.05, 0.06, 0.07, 0.92)
-        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        button:SetScript("OnClick", function(_, mouseButton)
-            if mouseButton == "RightButton" then
-                self:ToggleSection(section.key)
-            else
-                local tabIndex = self:TabIndexForSection(section.key)
-                self._currentTab = tabIndex
-                if self.panel and self.panel.SelectTab then self.panel:SelectTab(tabIndex) end
-            end
-        end)
-        button:SetScript("OnEnter", function()
-            button:SetBackdropBorderColor(0.05, 0.85, 1, 1)
-        end)
-        button:SetScript("OnLeave", function()
-            local on = self.db[section.master] == true and self.db.enabled ~= false
-            button:SetBackdropBorderColor(on and 0.35 or 0.22, on and 0.65 or 0.25, on and 0.4 or 0.28, 1)
-        end)
-    end
-
-    grid:SetHeight(gridFlow:Apply())
-    grid:HookScript("OnSizeChanged", function() gridFlow:Apply() end)
-
-    for _, card in ipairs({ general, stats, gridCard }) do card:AutoHeight() end
+    general:AutoHeight()
+    activity:AutoHeight()
     local used = 0
     for _, flow in ipairs(flows) do used = math.max(used, flow:Apply()) end
-    gridFlow:Apply()
     frame:SetContentHeight(math.max(330, used + 8))
 end
 
@@ -936,85 +917,72 @@ function addon:BuildSectionTab(frame, section)
     for index, column in ipairs(columns) do
         flows[index] = UI:CreateFlowLayout(column, { gap = 10 })
     end
-    local function addCard(column, title)
-        local card = UI:CreateCard(columns[column], { title = title })
-        flows[column]:Add(card, { fill = true })
-        return card
-    end
 
-    local main = addCard(1, section.title)
-    local master = UI:CreateSwitch(main.content, {
-        key = section.master, label = "Enable " .. section.title .. " section", storage = self.db, default = false,
-        onChange = function()
-            if self.db[section.master] == true and section.primary and self.db[section.primary] ~= true then
-                self.db[section.primary] = true
-            end
-            self:SyncAllNative()
-            if self.panel then
-                self.panel:InvalidateAllTabs()
-                self.panel:Refresh()
-                if self.db[section.master] ~= true then self:GoGeneral() end
-            end
-        end,
+    -- The section's master switch lives in the card header, like AQoL and
+    -- Professions; the body is tick boxes only.
+    local main = UI:CreateCard(columns[1], {
+        title = section.title,
+        switch = {
+            storage = self.db, key = section.master, default = false,
+            onChange = function(value)
+                if value and section.primary and self.db[section.primary] ~= true then
+                    self.db[section.primary] = true
+                end
+                self:SyncAllNative()
+                self:RefreshPanel()
+                if not value then self:SelectPage("general") end
+            end,
+        },
     })
-    main.flow:Add(master, { fill = true })
+    flows[1]:Add(main, { fill = true })
     if section.blurb then
-        local blurb = UI:CreateLabel(main.content, {
+        main.flow:Add(UI:CreateLabel(main.content, {
             text = section.blurb, size = "small", color = "muted", wrap = true,
-        })
-        main.flow:Add(blurb, { fill = true })
+        }), { fill = true })
     end
+    local hiddenOptions = false
     for _, option in ipairs(section.options) do
         if self:NativeOptionAvailable(option.key) then
-            local widget = UI:CreateSwitch(main.content, {
-                key = option.key, label = option.label, storage = self.db, default = false,
+            main.flow:Add(UI:CreateCheckbox(main.content, option.label, {
+                storage = self.db, key = option.key, default = false,
                 onChange = function()
                     self:SyncNative(option.key, self:OptionOn(section.key, option.key))
-                    if self.panel then self.panel:InvalidateAllTabs(); self.panel:Refresh() end
+                    self:RefreshPanel()
                 end,
-            })
-            main.flow:Add(widget, { fill = true })
-            local desc = UI:CreateLabel(main.content, {
+            }), { fill = true })
+            main.flow:Add(UI:CreateLabel(main.content, {
                 text = option.desc, size = "small", color = "muted", wrap = true,
-            })
-            main.flow:Add(desc, { fill = true })
+            }), { fill = true })
+        else
+            hiddenOptions = true
         end
     end
+    if hiddenOptions then
+        main.flow:Add(UI:CreateLabel(main.content, {
+            text = "Some options are not available on this client.", size = "small", color = "muted", wrap = true,
+        }), { fill = true })
+    end
 
-    local side = addCard(2, section.title == "Social" and "Trusted players" or "How this works")
     if section.key == "social" then
+        local side = UI:CreateCard(columns[2], { title = "Trusted players" })
+        flows[2]:Add(side, { fill = true })
         local function exceptionToggle(key, label)
-            local widget = UI:CreateSwitch(side.content, {
-                key = key, label = label, storage = self.db, default = key ~= "blockAll",
-                onChange = function()
-                    if self.panel then self.panel:InvalidateAllTabs(); self.panel:Refresh() end
-                end,
-            })
-            side.flow:Add(widget, { fill = true })
-            return widget
+            side.flow:Add(UI:CreateCheckbox(side.content, label, {
+                storage = self.db, key = key, default = key ~= "blockAll",
+                onChange = function() self:RefreshPanel() end,
+            }), { fill = true })
         end
         exceptionToggle("trustFriends", "Never block friends")
         exceptionToggle("trustGuild", "Never block guild members")
         exceptionToggle("blockAll", "Block everyone (ignore exceptions)")
-        local note = UI:CreateLabel(side.content, {
+        side.flow:Add(UI:CreateLabel(side.content, {
             text = "Exceptions also apply to Duels and Groups. When a player's identity cannot be checked, AB lets the request through unless Block everyone is on.",
             size = "small", color = "muted", wrap = true,
-        })
-        side.flow:Add(note, { fill = true })
-    else
-        local noteText = "Every option here is off until you enable it. Turning the section off restores any native settings AB changed."
-        if section.key == "duels" or section.key == "groups" then
-            noteText = "Friends and guild members are exempt by default. Configure exceptions on the Social page."
-        end
-        local note = UI:CreateLabel(side.content, {
-            text = noteText,
-            size = "small", color = "muted", wrap = true,
-        })
-        side.flow:Add(note, { fill = true })
+        }), { fill = true })
+        side:AutoHeight()
     end
 
     main:AutoHeight()
-    side:AutoHeight()
     for _, flow in ipairs(flows) do flow:Apply() end
     frame:SetContentHeight(330)
 end
@@ -1044,44 +1012,268 @@ function addon:DiagnosticsText()
     return table.concat(lines, "\n")
 end
 
-function addon:SetDebugActive(active)
-    if not self._debugWrench or not self._debugWrench.gear then return end
-    -- Keep the wrench legible on the dark header: full-colour grey when idle,
-    -- brand cyan while the Debug page is open.
-    self._debugWrench.gear:SetDesaturated(active and false or true)
-    if active then
-        self._debugWrench.gear:SetVertexColor(0.2, 0.85, 1)
-    else
-        self._debugWrench.gear:SetVertexColor(0.82, 0.82, 0.82)
-    end
-end
-
+-- Debug is a real page, reached from the single header bug button and never
+-- listed in the navigation, like Terrain Indicator. The chrome mirrors BLU's
+-- debug page: a page header bar with the section icon and description.
 function addon:BuildDebugTab(frame)
     local UI = assert(_G.RGXFramework:GetUI())
+    local Design = _G.RGXDesign
     local canvas = frame._rgxCanvas or frame
+    if Design and type(Design.CreateSectionHeader) == "function" then
+        local header = Design:CreateSectionHeader(canvas, "Debug Options", "Interface\\AddOns\\RGX-Framework\\media\\debug.tga")
+        header:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, 0)
+        header:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", 0, 0)
+        local description = header.description
+        if not description and header.CreateFontString then
+            description = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            description:SetPoint("LEFT", header.title or header, "RIGHT", 12, 0)
+        end
+        if description and description.SetText then
+            description:SetText("Diagnostics for bug reports")
+        end
+    end
     local card = UI:CreateCard(canvas, { title = "AB diagnostics" })
-    card:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, 0)
-    card:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", 0, 0)
-    local text = UI:CreateLabel(card.content, {
+    card:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -42)
+    card:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", 0, -42)
+    card.flow:Add(UI:CreateLabel(card.content, {
         text = self:DiagnosticsText(), size = "small", color = "muted", wrap = true,
-    })
-    card.flow:Add(text, { fill = true })
-    local copy = UI:CreateButton(card.content, {
+    }), { fill = true })
+    card.flow:Add(UI:CreateButton(card.content, {
         text = "Copy diagnostics", width = 140, height = 22,
         onClick = function()
             _G.RGXFramework:ShowExportDialog("Annoyance Blocker diagnostics", self:DiagnosticsText())
         end,
-    })
-    card.flow:Add(copy)
+    }))
     card:AutoHeight()
-    frame:SetContentHeight(math.max(330, card:GetHeight() + 10))
-    frame:HookScript("OnShow", function() self:SetDebugActive(true) end)
-    frame:HookScript("OnHide", function() self:SetDebugActive(false) end)
+    frame:SetContentHeight(math.max(330, card:GetHeight() + 60))
+end
+
+--------------------------------------------------------------------------------
+-- Navigation block (BLU-family geometry, AB brand colours)
+--------------------------------------------------------------------------------
+
+local NAV_TOP, NAV_LEFT, NAV_RIGHT, NAV_TILE_HEIGHT, NAV_GAP, NAV_COLUMNS = 10, 11, 17, 31, 5, 4
+local NAV_ROWS = 2
+local NAV_MANAGEMENT = 2
+local NAV_IDLE_FILL = { 19/255, 27/255, 37/255 }
+local NAV_IDLE_BORDER = { 43/255, 57/255, 75/255 }
+local NAV_IDLE_TEXT = { 201/255, 209/255, 217/255 }
+local NAV_ACTIVE_TEXT = { 0.929, 0.420, 0.522 }
+
+-- Navigation order is independent of ABLogic.SECTIONS: tests and saved keys
+-- depend on that registry, display position must not.
+ABLogic.NAV = {
+    { key = "duels", row = 1, col = 1 },
+    { key = "groups", row = 1, col = 2 },
+    { key = "social", row = 1, col = 3 },
+    { key = "popups", row = 1, col = 4 },
+    { key = "chat", row = 2, col = 1 },
+    { key = "alerts", row = 2, col = 2 },
+    { key = "movies", row = 2, col = 3 },
+    { key = "sounds", row = 2, col = 4 },
+}
+
+-- Pure geometry. Tiles stay 31 high: block height follows the row count
+-- instead of BLU's fixed 103 clamp, which would stretch a 2-row block.
+function ABLogic.ComputeNavLayout(width)
+    width = math.max(1, tonumber(width) or 0)
+    local available = math.max(1, width - NAV_LEFT - NAV_RIGHT)
+    local pageWidth = math.min(112, available * 112 / 654)
+    local categoryX = NAV_LEFT + pageWidth + 17
+    local categoryWidth = math.max(1, width - NAV_RIGHT - categoryX)
+    local blockHeight = NAV_ROWS * NAV_TILE_HEIGHT + (NAV_ROWS - 1) * NAV_GAP
+    local pageHeight = (blockHeight - (NAV_MANAGEMENT - 1) * 2) / NAV_MANAGEMENT
+    local tileWidth = math.max(1, (categoryWidth - (NAV_COLUMNS - 1) * NAV_GAP) / NAV_COLUMNS)
+    local layout = {
+        width = width, height = blockHeight + NAV_TOP * 2, blockHeight = blockHeight,
+        rows = NAV_ROWS, tileWidth = tileWidth, tileHeight = NAV_TILE_HEIGHT,
+        dividerX = NAV_LEFT + pageWidth + 8,
+        management = {
+            { id = "general", x = NAV_LEFT, y = -NAV_TOP, width = pageWidth, height = pageHeight },
+            { id = "profiles", x = NAV_LEFT, y = -NAV_TOP - (pageHeight + 2), width = pageWidth, height = pageHeight },
+        },
+        tiles = {},
+    }
+    for _, entry in ipairs(ABLogic.NAV) do
+        layout.tiles[#layout.tiles + 1] = {
+            key = entry.key, row = entry.row, col = entry.col,
+            x = categoryX + (entry.col - 1) * (tileWidth + NAV_GAP),
+            y = -NAV_TOP - (entry.row - 1) * (NAV_TILE_HEIGHT + NAV_GAP),
+            width = tileWidth, height = NAV_TILE_HEIGHT,
+        }
+    end
+    return layout
+end
+
+function addon:CreateNavButton(parent, text, icon, tooltipBody, onClick)
+    local UI = assert(_G.RGXFramework:GetUI())
+    local button
+    local Design = _G.RGXDesign
+    local function build()
+        button = UI:CreateButton(parent, {
+            text = text, width = 112, height = 24, tooltip = text, tooltipBody = tooltipBody, onClick = onClick,
+        })
+    end
+    if Design and type(Design.WithStyle) == "function" then
+        Design:WithStyle("framework", build)
+    else
+        build()
+    end
+    if button.label then
+        local font, _, flags = button.label:GetFont()
+        if font then button.label:SetFont(font, 11, flags) end
+        button.label:SetWordWrap(false)
+        button.label:SetMaxLines(1)
+        button.label:ClearAllPoints()
+    end
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetSize(16, 16)
+    button.icon:SetPoint("LEFT", 6, 0)
+    button.icon:SetTexture(icon)
+    button.icon:SetDesaturated(true)
+    if button.label then
+        button.label:ClearAllPoints()
+        button.label:SetPoint("LEFT", button.icon, "RIGHT", 4, 0)
+        button.label:SetPoint("RIGHT", -5, 0)
+        button.label:SetJustifyH("LEFT")
+    end
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:HookScript("OnEnter", function(self) self.navigationHover = true; addon:PaintNavButton(self) end)
+    button:HookScript("OnLeave", function(self) self.navigationHover = false; addon:PaintNavButton(self) end)
+    return button
+end
+
+function addon:PaintNavButton(button)
+    if not button then return end
+    local active = button.navId and button.navId == self._currentPageId
+    local hover = button.navigationHover
+    local on = button.navSectionOn ~= false
+    local p = BRAND.primary
+    local function fill(r, g, b, a)
+        if button.bg then button.bg:SetColorTexture(r, g, b, a or 1) end
+    end
+    local function border(r, g, b)
+        if button.border then button.border:SetBackdropBorderColor(r, g, b, 1) end
+    end
+    if active then
+        fill(NAV_IDLE_FILL[1] * 0.82 + p[1] * 0.18, NAV_IDLE_FILL[2] * 0.82 + p[2] * 0.18,
+            NAV_IDLE_FILL[3] * 0.82 + p[3] * 0.18, 1)
+        border(p[1], p[2], p[3])
+    elseif hover then
+        fill(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
+        border(p[1], p[2], p[3])
+    else
+        fill(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
+        border(NAV_IDLE_BORDER[1], NAV_IDLE_BORDER[2], NAV_IDLE_BORDER[3])
+    end
+    if button.label then
+        if active then
+            button.label:SetTextColor(NAV_ACTIVE_TEXT[1], NAV_ACTIVE_TEXT[2], NAV_ACTIVE_TEXT[3], 1)
+        else
+            local alpha = on and 1 or 0.5
+            button.label:SetTextColor(NAV_IDLE_TEXT[1], NAV_IDLE_TEXT[2], NAV_IDLE_TEXT[3], alpha)
+        end
+    end
+    if button.icon then button.icon:SetDesaturated(not on) end
+end
+
+function addon:UpdateNavHighlight()
+    for _, button in ipairs(self._navButtons or {}) do
+        self:PaintNavButton(button)
+    end
+end
+
+function addon:BuildNavigation(frame)
+    if not self.navFrame then
+        self._navButtons = {}
+    end
+    frame = frame or self.navFrame
+    if not frame then return end
+    self.navFrame = frame
+    if self._navBuilt then
+        self:LayoutNavigation()
+        return
+    end
+    self._navBuilt = true
+
+    local divider = frame:CreateTexture(nil, "ARTWORK")
+    divider:SetColorTexture(NAV_IDLE_BORDER[1], NAV_IDLE_BORDER[2], NAV_IDLE_BORDER[3], 1)
+    self._navDivider = divider
+
+    local UI = assert(_G.RGXFramework:GetUI())
+    local function addButton(id, text, icon, tooltip, onClick, sectionKey)
+        local button = self:CreateNavButton(frame, text, icon, tooltip, onClick)
+        button.navId = id
+        button.navSectionKey = sectionKey
+        self._navButtons[#self._navButtons + 1] = button
+        return button
+    end
+
+    addButton("general", "General", "Interface\\Icons\\INV_Misc_Gear_08",
+        "Open the general options.", function() self:SelectPage("general") end)
+    addButton("profiles", "Profiles", "Interface\\Icons\\Ability_Marksmanship",
+        "Create, switch, and manage saved blocker profiles.", function() self:SelectPage("profiles") end)
+    for _, entry in ipairs(ABLogic.NAV) do
+        local section = ABLogic.SECTION_BY_KEY[entry.key]
+        if section then
+            addButton(section.key, section.title, section.icon,
+                section.blurb, function(_, mouseButton)
+                    if mouseButton == "RightButton" then
+                        self:ToggleSection(section.key)
+                    else
+                        self:SelectPage(section.key)
+                    end
+                end, section.key)
+        end
+    end
+
+    frame:HookScript("OnSizeChanged", function() self:LayoutNavigation() end)
+    self:LayoutNavigation()
+end
+
+function addon:LayoutNavigation()
+    local frame = self.navFrame
+    if not frame then return end
+    local width = frame:GetWidth()
+    if not width or width <= 0 then return end
+    local layout = ABLogic.ComputeNavLayout(width)
+    self._navLayout = layout
+    if self._navDivider then
+        self._navDivider:ClearAllPoints()
+        self._navDivider:SetPoint("TOPLEFT", frame, "TOPLEFT", layout.dividerX, -NAV_TOP)
+        self._navDivider:SetSize(1, layout.blockHeight)
+    end
+    for _, button in ipairs(self._navButtons or {}) do
+        local entry
+        if button.navId == "general" then entry = layout.management[1]
+        elseif button.navId == "profiles" then entry = layout.management[2]
+        else
+            for _, tile in ipairs(layout.tiles) do
+                if tile.key == button.navId then entry = tile break end
+            end
+        end
+        if entry then
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", frame, "TOPLEFT", entry.x, entry.y)
+            button:SetSize(entry.width, entry.height)
+            button:Show()
+        end
+        if button.navSectionKey then
+            local section = ABLogic.SECTION_BY_KEY[button.navSectionKey]
+            button.navSectionOn = section and self.db[section.master] == true and self.db.enabled ~= false or false
+        else
+            button.navSectionOn = true
+        end
+    end
+    self:UpdateNavHighlight()
 end
 
 function addon:BuildOptionsPanel()
     local UI = assert(_G.RGXFramework:GetUI())
-    self._currentTab = 1
+    self._currentPageId = "general"
+    self._navBuilt = false
+    self._navButtons = {}
+
     local tabs = {
         { text = "General", icon = "Interface\\Icons\\INV_Misc_Gear_08",
           content = function(frame) self:BuildGeneralTab(frame) end },
@@ -1106,37 +1298,17 @@ function addon:BuildOptionsPanel()
         end,
     }
     tabs[#tabs + 1] = {
-        text = "Debug", icon = "Interface\\Icons\\INV_Misc_Wrench_01",
+        text = "Debug", icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
         content = function(frame) self:BuildDebugTab(frame) end,
     }
 
-    local function openDebug()
-        self._currentTab = #tabs
-        self.panel:SelectTab(#tabs)
-    end
-    local debugIcon = "Interface\\Icons\\INV_Misc_Wrench_01"
     local Design = _G.RGXDesign
     local brandObj
     if Design and type(Design.RegisterBrand) == "function" then
-        local ok, value = pcall(function()
-            return Design:RegisterBrand("AB", {
-                primary = { 0.545, 0.082, 0.220 },
-                accent  = { 0.741, 0.765, 0.780 },
-            }, nil)
-        end)
+        local ok, value = pcall(function() return Design:RegisterBrand("AB", BRAND, nil) end)
         if ok then brandObj = value end
     end
-    local brandTheme = { primary = { 0.545, 0.082, 0.220 }, accent = { 0.741, 0.765, 0.780 } }
-    local function banner(frame)
-        UI:CreateLabel(frame, {
-            text = "Block unwanted requests, chat spam, popups, cinematics and noise — all independently configurable.",
-            width = 720, color = "normal",
-        }):SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -22)
-        UI:CreateLabel(frame, {
-            text = "Less noise. More gameplay.",
-            width = 720, color = "muted",
-        }):SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -44)
-    end
+    local layout = ABLogic.ComputeNavLayout(840)
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         addonBrand = brandObj,
@@ -1148,38 +1320,44 @@ function addon:BuildOptionsPanel()
         width = 840,
         height = 690,
         maxPerRow = 6,
+        hideTabRow = true,
         openInSettings = true,
         registerInSettings = true,
         closeButton = false,
-        bannerHeight = 74,
-        banner = banner,
-        headerAction = {
-            icon = debugIcon, tooltip = "Open AB diagnostics", onClick = openDebug,
-        },
-        theme = brandTheme,
+        bannerHeight = layout.height,
+        banner = function(frame)
+            self.navFrame = frame
+            self:BuildNavigation(frame)
+        end,
+        onDebug = function()
+            self:SelectPage("debug")
+        end,
+        debugTooltip = "Open AB diagnostics",
+        theme = BRAND,
         tabs = tabs,
     })
 
-    self._debugWrench = self.panel.headerActionButton
-    if not self._debugWrench and self.panel._versionText then
-        self._debugWrench = UI:CreateConfigButton(self.panel._versionText, {
-            width = 18, height = 18, x = 6,
-            tooltip = "Open AB diagnostics",
-            onClick = openDebug,
-        })
-        self._debugWrench.gear:SetTexture(debugIcon)
-        self._debugWrench.gear:SetTexCoord(0, 1, 0, 1)
-    end
-    self:SetDebugActive(false)
-
-    -- The wrench reflects whichever page is selected, including selections the
-    -- framework makes itself (panel open, tab click, wrench click).
+    -- The framework can switch tabs itself (open, profile change, its own
+    -- header action); keep the nav highlight and debug state in step.
     if type(self.panel.SelectTab) == "function" then
         local baseSelectTab = self.panel.SelectTab
         self.panel.SelectTab = function(panel, index)
             baseSelectTab(panel, index)
-            self:SetDebugActive(index == #tabs)
+            local map = self:TabIndexById()
+            if index == map.debug then
+                self._currentPageId = "debug"
+            elseif index == map.profiles then
+                self._currentPageId = "profiles"
+            elseif index == 1 then
+                self._currentPageId = "general"
+            end
+            self:UpdateNavHighlight()
         end
+    end
+
+    if self.panel.bannerFrame then
+        self.navFrame = self.panel.bannerFrame
+        self:BuildNavigation(self.panel.bannerFrame)
     end
 end
 
