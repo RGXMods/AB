@@ -315,10 +315,10 @@ local function addonHandleSlash(self, msg)
 end
 
 local addon = RGXAddon "AB" {
-    brand = "05dffa",
+    brand = "8B1538",
     slash = { "rgxab", handler = addonHandleSlash },
     minimap = false,
-    title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
+    title = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r",
 
     db = OPTIONS_DEFAULTS,
 
@@ -1120,13 +1120,13 @@ function addon:BuildOptionsPanel()
     if Design and type(Design.RegisterBrand) == "function" then
         local ok, value = pcall(function()
             return Design:RegisterBrand("AB", {
-                primary = { 0.02, 0.87, 1 },
-                accent  = { 0.55, 0.82, 1 },
+                primary = { 0.545, 0.082, 0.220 },
+                accent  = { 0.741, 0.765, 0.780 },
             }, nil)
         end)
         if ok then brandObj = value end
     end
-    local brandTheme = { primary = { 0.02, 0.87, 1 }, accent = { 0.55, 0.82, 1 } }
+    local brandTheme = { primary = { 0.545, 0.082, 0.220 }, accent = { 0.741, 0.765, 0.780 } }
     local function banner(frame)
         UI:CreateLabel(frame, {
             text = "Block unwanted requests, chat spam, popups, cinematics and noise — all independently configurable.",
@@ -1140,7 +1140,7 @@ function addon:BuildOptionsPanel()
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         addonBrand = brandObj,
-        title = "|cff05dffaRGX|r |cffffffff| Annoyance Blocker|r",
+        title = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r",
         sidebarTitle = "Annoyance Blocker",
         icon = "Interface\\AddOns\\RGX-Framework\\media\\square.tga",
         subtitle = "Less noise. More gameplay.",
