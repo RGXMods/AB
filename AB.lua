@@ -1055,6 +1055,7 @@ end
 local NAV_TOP, NAV_LEFT, NAV_RIGHT, NAV_TILE_HEIGHT, NAV_GAP, NAV_COLUMNS = 10, 11, 17, 31, 5, 4
 local NAV_ROWS = 2
 local NAV_MANAGEMENT = 2
+local BRAND = { primary = { 0.545, 0.082, 0.220 }, accent = { 0.741, 0.765, 0.780 } }
 local NAV_IDLE_FILL = { 19/255, 27/255, 37/255 }
 local NAV_IDLE_BORDER = { 43/255, 57/255, 75/255 }
 local NAV_IDLE_TEXT = { 201/255, 209/255, 217/255 }
@@ -1106,72 +1107,67 @@ function ABLogic.ComputeNavLayout(width)
 end
 
 function addon:CreateNavButton(parent, text, icon, tooltipBody, onClick)
-    local UI = assert(_G.RGXFramework:GetUI())
-    local button
-    local Design = _G.RGXDesign
-    local function build()
-        button = UI:CreateButton(parent, {
-            text = text, width = 112, height = 24, tooltip = text, tooltipBody = tooltipBody, onClick = onClick,
-        })
-    end
-    if Design and type(Design.WithStyle) == "function" then
-        Design:WithStyle("framework", build)
-    else
-        build()
-    end
-    if button.label then
-        local font, _, flags = button.label:GetFont()
-        if font then button.label:SetFont(font, 11, flags) end
-        button.label:SetWordWrap(false)
-        button.label:SetMaxLines(1)
-        button.label:ClearAllPoints()
-    end
+    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    button:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetSize(16, 16)
     button.icon:SetPoint("LEFT", 6, 0)
     button.icon:SetTexture(icon)
     button.icon:SetDesaturated(true)
-    if button.label then
-        button.label:ClearAllPoints()
-        button.label:SetPoint("LEFT", button.icon, "RIGHT", 4, 0)
-        button.label:SetPoint("RIGHT", -5, 0)
-        button.label:SetJustifyH("LEFT")
-    end
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    button:HookScript("OnEnter", function(self) self.navigationHover = true; addon:PaintNavButton(self) end)
-    button:HookScript("OnLeave", function(self) self.navigationHover = false; addon:PaintNavButton(self) end)
+    button.label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    button.label:SetFontObject(GameFontNormalSmall)
+    local font, _, flags = button.label:GetFont()
+    if font then button.label:SetFont(font, 11, flags) end
+    button.label:SetWordWrap(false)
+    button.label:SetMaxLines(1)
+    button.label:SetJustifyH("LEFT")
+    button.label:SetPoint("LEFT", button.icon, "RIGHT", 4, 0)
+    button.label:SetPoint("RIGHT", -5, 0)
+    button.label:SetText(text)
+    button:SetScript("OnClick", function(self, mouseButton)
+        if onClick then onClick(self, mouseButton) end
+    end)
+    button:SetScript("OnEnter", function(self)
+        self.navigationHover = true
+        addon:PaintNavButton(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(text)
+            if tooltipBody then GameTooltip:AddLine(tooltipBody, 1, 1, 1, true) end
+            GameTooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", function(self)
+        self.navigationHover = false
+        addon:PaintNavButton(self)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     return button
 end
 
 function addon:PaintNavButton(button)
-    if not button then return end
+    if not button or not button.SetBackdropColor then return end
     local active = button.navId and button.navId == self._currentPageId
     local hover = button.navigationHover
     local on = button.navSectionOn ~= false
     local p = BRAND.primary
-    local function fill(r, g, b, a)
-        if button.bg then button.bg:SetColorTexture(r, g, b, a or 1) end
-    end
-    local function border(r, g, b)
-        if button.border then button.border:SetBackdropBorderColor(r, g, b, 1) end
-    end
     if active then
-        fill(NAV_IDLE_FILL[1] * 0.82 + p[1] * 0.18, NAV_IDLE_FILL[2] * 0.82 + p[2] * 0.18,
-            NAV_IDLE_FILL[3] * 0.82 + p[3] * 0.18, 1)
-        border(p[1], p[2], p[3])
+        button:SetBackdropColor(NAV_IDLE_FILL[1] * 0.82 + p[1] * 0.18,
+            NAV_IDLE_FILL[2] * 0.82 + p[2] * 0.18, NAV_IDLE_FILL[3] * 0.82 + p[3] * 0.18, 1)
+        button:SetBackdropBorderColor(p[1], p[2], p[3], 1)
     elseif hover then
-        fill(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
-        border(p[1], p[2], p[3])
+        button:SetBackdropColor(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
+        button:SetBackdropBorderColor(p[1], p[2], p[3], 1)
     else
-        fill(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
-        border(NAV_IDLE_BORDER[1], NAV_IDLE_BORDER[2], NAV_IDLE_BORDER[3])
+        button:SetBackdropColor(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
+        button:SetBackdropBorderColor(NAV_IDLE_BORDER[1], NAV_IDLE_BORDER[2], NAV_IDLE_BORDER[3], 1)
     end
     if button.label then
         if active then
             button.label:SetTextColor(NAV_ACTIVE_TEXT[1], NAV_ACTIVE_TEXT[2], NAV_ACTIVE_TEXT[3], 1)
         else
-            local alpha = on and 1 or 0.5
-            button.label:SetTextColor(NAV_IDLE_TEXT[1], NAV_IDLE_TEXT[2], NAV_IDLE_TEXT[3], alpha)
+            button.label:SetTextColor(NAV_IDLE_TEXT[1], NAV_IDLE_TEXT[2], NAV_IDLE_TEXT[3], on and 1 or 0.5)
         end
     end
     if button.icon then button.icon:SetDesaturated(not on) end
@@ -1325,14 +1321,13 @@ function addon:BuildOptionsPanel()
         registerInSettings = true,
         closeButton = false,
         bannerHeight = layout.height,
-        banner = function(frame)
-            self.navFrame = frame
-            self:BuildNavigation(frame)
-        end,
-        onDebug = function()
-            self:SelectPage("debug")
-        end,
-        debugTooltip = "Open AB diagnostics",
+        headerAction = {
+            icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
+            tooltip = "Open AB diagnostics",
+            onClick = function()
+                self:SelectPage("debug")
+            end,
+        },
         theme = BRAND,
         tabs = tabs,
     })
@@ -1355,9 +1350,19 @@ function addon:BuildOptionsPanel()
         end
     end
 
-    if self.panel.bannerFrame then
-        self.navFrame = self.panel.bannerFrame
-        self:BuildNavigation(self.panel.bannerFrame)
+    -- The framework banner frame sits under the panel chrome, so a button
+    -- parented to it never sees the mouse. Host the navigation on its own
+    -- frame directly over the banner at a higher frame level.
+    local banner = self.panel.bannerFrame
+    if banner then
+        local nav = CreateFrame("Frame", nil, self.panel)
+        nav:SetPoint("TOPLEFT", banner, "TOPLEFT", 0, 0)
+        nav:SetPoint("TOPRIGHT", banner, "TOPRIGHT", 0, 0)
+        nav:SetHeight(banner:GetHeight())
+        nav:SetFrameLevel((banner:GetFrameLevel() or 1) + 5)
+        nav:EnableMouse(false)
+        self.navFrame = nav
+        self:BuildNavigation(nav)
     end
 end
 
