@@ -44,7 +44,7 @@ if not chunk then
 end
 chunk("AB", namespace)
 
-check("contract opts captured", type(capturedOpts) == "table" and capturedOpts.brand == "05dffa")
+check("contract opts captured", type(capturedOpts) == "table" and capturedOpts.brand == "8B1538")
 check("minimap disabled and rgxab slash registered",
     capturedOpts.minimap == false and capturedOpts.slash[1] == "rgxab")
 local defaults = capturedOpts.db
