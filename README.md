@@ -12,6 +12,14 @@ AB is the successor to RGXBlocks. It is being developed with BLU's interface con
 
 ## Release notes
 
+### v1.0.3
+
+- The options panel now opens inside Blizzard Settings with the shared sidebar header, AB brand and a short banner, matching BLU and SQP.
+
+### v1.0.2
+
+- Header icon and storefront corrections.
+
 ### v1.0.1
 
 - Fit all eight category tiles and their labels inside Blizzard Settings.
