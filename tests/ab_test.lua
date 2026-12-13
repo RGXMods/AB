@@ -223,8 +223,11 @@ local okBuild, buildErr = pcall(function() stubAddon:BuildOptionsPanel() end)
 check("options panel builds against the UI stub" .. (okBuild and "" or (": " .. tostring(buildErr))), okBuild)
 if capturedPanelOpts then
     check("panel asks the framework to hide its tab strip", capturedPanelOpts.hideTabRow == true)
-    check("panel leaves the header action to the framework default", capturedPanelOpts.headerAction == nil)
-    check("panel wires the header debug action", type(capturedPanelOpts.onDebug) == "function")
+    check("panel passes exactly one explicit header action", type(capturedPanelOpts.headerAction) == "table")
+    check("header action is wired to the Debug page",
+        type(capturedPanelOpts.headerAction) == "table"
+            and type(capturedPanelOpts.headerAction.onClick) == "function"
+            and capturedPanelOpts.headerAction.tooltip == "Open AB diagnostics")
     local debugTabs = 0
     for _, tab in ipairs(capturedPanelOpts.tabs or {}) do
         if tab.text == "Debug" then debugTabs = debugTabs + 1 end
