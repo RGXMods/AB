@@ -14,6 +14,13 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.11
+
+- The header bug icon now opens Debug as a page inside options, exactly like Terrain Indicator. No popout window.
+- The page is the shared framework debug page: one 44px band with the icon, title, hint, ON/OFF status and master switch, then a two-column Debug Scopes card with a description under every scope.
+- Copy diagnostics moved to `/rgxab diag`; the debug page no longer carries a separate button.
+- Require RGX-Framework 2.28.6.
+
 ### v1.0.10
 
 - Require RGX-Framework 2.28.5, which reopens the addon’s Settings page after the Blizzard Settings window is closed on Classic Era.

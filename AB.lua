@@ -67,6 +67,7 @@ ABLogic.SECTIONS = {
         key = "duels", title = "Duels", master = "duelsOn", primary = "blockDuels",
         icon = "Interface\\Icons\\INV_Sword_04",
         blurb = "Stop duel requests before they interrupt you. Friends and guild members are exempt unless you turn on Block all.",
+        debug = "Duel request decisions and exemptions.",
         options = {
             { key = "blockDuels", label = "Decline duel requests", desc = "Cancels incoming duel and duel-to-the-death requests." },
         },
@@ -75,6 +76,7 @@ ABLogic.SECTIONS = {
         key = "groups", title = "Groups", master = "groupsOn", primary = "blockPartyInvites",
         icon = "Interface\\Icons\\INV_Misc_GroupLooking",
         blurb = "Control who can pull you into a group. Trusted-player exceptions live on the Social page.",
+        debug = "Party, raid and guild invite decisions.",
         options = {
             { key = "blockPartyInvites", label = "Decline party and raid invites", desc = "Declines group invitations from players who are not trusted." },
             { key = "autoDeclineGuildInvites", label = "Auto-decline guild invitations", desc = "Uses Blizzard's native guild-invite auto-decline. Your previous setting is restored when you turn this off." },
@@ -84,6 +86,7 @@ ABLogic.SECTIONS = {
         key = "social", title = "Social", master = "socialOn", primary = "blockFriendRequests",
         icon = "Interface\\Icons\\INV_Misc_Horn_01",
         blurb = "Friend requests, trade windows and quest shares from strangers.",
+        debug = "Friend, trade and quest-share decisions.",
         options = {
             { key = "blockFriendRequests", label = "Decline Battle.net friend requests", desc = "Automatically declines incoming Battle.net friend invitations." },
             { key = "blockTradeRequests", label = "Cancel trade windows", desc = "Closes trade windows opened by untrusted players. Your own trades with untrusted players close too — add them as friends first." },
@@ -94,6 +97,7 @@ ABLogic.SECTIONS = {
         key = "chat", title = "Chat", master = "chatOn", primary = "dedupeRepeats",
         icon = "Interface\\Icons\\INV_Misc_Note_01",
         blurb = "Quiet repeated spam and sorting-room noise without touching real conversation.",
+        debug = "Chat filters and duplicate counts.",
         options = {
             { key = "dedupeRepeats", label = "Hide repeated messages", desc = "Within a few seconds, identical lines from the same sender in the same channel appear once." },
             { key = "hideFriendSpam", label = "Hide friend online/offline messages", desc = "Hides system lines announcing friends signing on and off, in your client's language." },
@@ -104,6 +108,7 @@ ABLogic.SECTIONS = {
         key = "popups", title = "Popups", master = "popupsOn", primary = "declineReadyChecks",
         icon = "Interface\\Icons\\INV_Misc_QuestionMark",
         blurb = "Precise suppression of specific interrupts only. Invite popups are handled instantly by the Duels, Groups and Social sections.",
+        debug = "Ready checks and popup closures.",
         options = {
             { key = "declineReadyChecks", label = "Decline ready checks automatically", desc = "Answers every ready check with \"not ready\" and closes the popup. Do not enable this while leading a group." },
         },
@@ -112,6 +117,7 @@ ABLogic.SECTIONS = {
         key = "alerts", title = "Alerts", master = "alertsOn", primary = "hideBossEmotes",
         icon = "Interface\\Icons\\INV_Misc_Bell_01",
         blurb = "Hide loud text channels. Center-screen raid warnings from your raid leader are separate and are never touched.",
+        debug = "Hidden boss emotes and raid warnings.",
         options = {
             { key = "hideBossEmotes", label = "Hide boss emote text", desc = "Hides monster and boss emote lines in chat." },
             { key = "hideRaidWarnings", label = "Hide raid-warning chat text", desc = "Hides raid-warning lines in the chat frame only." },
@@ -121,6 +127,7 @@ ABLogic.SECTIONS = {
         key = "movies", title = "Movies", master = "moviesOn", primary = "skipCinematics",
         icon = "Interface\\Icons\\INV_Misc_Film_01",
         blurb = "Skip what you have already seen. Cinematics the game will not let you cancel are left alone.",
+        debug = "Cinematic and movie playback.",
         options = {
             { key = "skipCinematics", label = "Skip in-game cinematics", desc = "Stops cinematics immediately when the game marks them cancellable." },
             { key = "skipMovies", label = "Skip full-screen movies", desc = "Finishes movie playback as soon as it starts." },
@@ -130,6 +137,7 @@ ABLogic.SECTIONS = {
         key = "sounds", title = "Sounds", master = "soundsOn", primary = "mutePetSounds",
         icon = "Interface\\Icons\\Spell_Holy_Silence",
         blurb = "Uses Blizzard's own sound settings. Previous values are restored when an option is turned off.",
+        debug = "Sound CVar changes and restores.",
         options = {
             { key = "mutePetSounds", label = "Mute pet sounds", desc = "Turns off companion and battle pet sounds (Sound_EnablePetSounds)." },
             { key = "muteEmoteSounds", label = "Mute emote sounds", desc = "Turns off voiced emote sounds (Sound_EnableEmoteSounds)." },
@@ -999,41 +1007,31 @@ function addon:DiagnosticsText()
 end
 
 -- Diagnostics are session-local. Never write debug state into a blocker profile.
-function addon:BuildDebugTab(frame)
-    local UI = RGX:GetUI()
-    local state = self._debugState
-    local gear = "Interface\\Icons\\INV_Misc_Gear_03"
-    local header = RGX:GetDesign():CreateSectionHeader(frame, "Debug Options", gear)
-    header:SetPoint("TOPLEFT", 10, -40)
-    header:SetPoint("TOPRIGHT", -10, -40)
-    local hint = UI:CreateLabel(header, { text = "Choose diagnostic messages printed to chat", size = "small", color = "muted" })
-    hint:SetPoint("LEFT", header.label, "RIGHT", 16, 0)
-    local master = UI:CreateSwitch(header, { storage = state, key = "enabled", default = false,
-        onChange = function(value) self:Print(value and "Debug ON" or "Debug OFF") end })
-    master:SetSize(84, 20)
-    master:SetPoint("RIGHT", -10, 0)
-    hint:SetPoint("RIGHT", master, "LEFT", -10, 0)
-    local scopes = UI:CreateCard(frame, { title = "Debug Scopes", icon = gear, height = 300, columns = 2 })
-    scopes:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -12)
-    scopes:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -12)
-    for index, section in ipairs(ABLogic.SECTIONS) do
-        local key = section.key
-        local column = (index - 1) % 2 + 1
-        local toggle = UI:CreateCheckbox(scopes.columns[column], section.title, {
-            storage = state, key = key, default = false,
-            onChange = function() self:ReportScope(key) end,
-        })
-        toggle:SetPoint("TOPLEFT", 30, -12 - math.floor((index - 1) / 2) * 40)
+function addon:DebugScopes()
+    local list = {}
+    for _, section in ipairs(ABLogic.SECTIONS) do
+        list[#list + 1] = {
+            key = section.key,
+            label = section.title,
+            description = section.debug or section.blurb,
+            default = false,
+        }
     end
-    local copy = UI:CreateButton(frame, {
-        text = "Copy diagnostics", width = 140, height = 24,
-        onClick = function() RGX:ShowExportDialog("Annoyance Blocker diagnostics", self:DiagnosticsText()) end,
-    })
-    copy:SetPoint("BOTTOMRIGHT", -14, 16)
-    local summary = UI:CreateLabel(frame, { text = "", size = "small", color = "muted", wrap = true })
-    summary:SetPoint("TOPLEFT", scopes, "BOTTOMLEFT", 0, -10)
-    summary:SetPoint("RIGHT", copy, "LEFT", -12, 0)
-    frame:HookScript("OnShow", function() summary:SetText(self:StatsText()) end)
+    return list
+end
+
+-- The page is the shared framework debug page, so AB shows the same layout,
+-- scopes and master switch as every other RGX addon.
+function addon:DebugPageOptions()
+    if type(self._debugState) ~= "table" then self._debugState = { enabled = false } end
+    return {
+        icon = "Interface\\Icons\\INV_Misc_Gear_03",
+        scopes = self:DebugScopes(),
+        state = self._debugState,
+        scopeDefault = false,
+        onMasterChange = function(value) self:Print(value and "Debug ON" or "Debug OFF") end,
+        onScopeChange = function(key) self:ReportScope(key) end,
+    }
 end
 
 function addon:ReportScope(key)
@@ -1044,37 +1042,14 @@ function addon:ReportScope(key)
     self:Print(section.title .. (self:SectionOn(key) and ": ON" or ": OFF") .. (total and ", blocked: " .. total or ""))
 end
 
-function addon:OpenDebugDialog()
-    if not self.debugDialog then
-        local dialog = RGX:GetUI():CreateConfigDialog(UIParent, {
-            name = "ABDebugDialog", title = "Debugging", width = 660, height = 480,
-        })
-        dialog:SetPoint("CENTER")
-        -- Sit above whichever container hosts the options panel. Blizzard
-        -- Settings is a different strata on Classic Era than on Forever, and
-        -- a fixed FULLSCREEN_DIALOG dialog ends up behind it there.
-        local panel = self.panel
-        local strata = panel and panel.GetFrameStrata and panel:GetFrameStrata()
-        if type(strata) == "string" then dialog:SetFrameStrata(strata) end
-        local level = panel and panel.GetFrameLevel and panel:GetFrameLevel()
-        if type(level) == "number" then dialog:SetFrameLevel(level + 10) end
-        self._debugState = { enabled = false }
-        if self._brand then
-            self._brand:Build(function() self:BuildDebugTab(dialog) end)
-        else
-            self:BuildDebugTab(dialog)
-        end
-        dialog:HookScript("OnHide", function()
-            self._debugVisible = false
-            self:UpdateNavHighlight()
-        end)
-        if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "ABDebugDialog") end
-        self.debugDialog = dialog
-    end
-    self._debugVisible = true
-    self:UpdateNavHighlight()
-    self.debugDialog:Show()
-    self.debugDialog:Raise()
+-- Debug is a page inside the options panel, reached from the header bug icon,
+-- exactly like Terrain Indicator. No popout window, no second navigation tile.
+function addon:BuildDebugTab(frame)
+    local page = RGX:GetUI():CreateDebugPage(frame, self:DebugPageOptions())
+    frame.page = page
+    -- Band, gap and the scopes card, plus the page's own inset.
+    local rows = math.max(1, math.ceil(#self:DebugScopes() / 2))
+    frame:SetContentHeight(10 + 44 + 12 + (42 + 4 + rows * 40 + 12) + 10)
 end
 
 --------------------------------------------------------------------------------
@@ -1183,7 +1158,7 @@ end
 
 function addon:PaintNavButton(button)
     if not button or not button.SetBackdropColor then return end
-    local active = not self._debugVisible and button.navId and button.navId == self._currentPageId
+    local active = button.navId and button.navId == self._currentPageId
     local hover = button.navigationHover
     local on = not button.navSectionKey or self:SectionOn(button.navSectionKey)
     local p = BRAND.primary
@@ -1324,7 +1299,7 @@ function addon:BuildOptionsPanel()
     }
     tabs[#tabs + 1] = {
         id = "debug", text = "Debug", icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
-        content = function() self:OpenDebugDialog() end,
+        content = function(frame) self:BuildDebugTab(frame) end,
     }
 
     local Design = _G.RGXDesign
@@ -1356,7 +1331,7 @@ function addon:BuildOptionsPanel()
             icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
             tooltip = "Open AB diagnostics",
             onClick = function()
-                self:OpenDebugDialog()
+                self:SelectPage("debug")
             end,
         },
         theme = BRAND,
@@ -1397,6 +1372,7 @@ function addon:PrintHelp()
     self:Print("  /rgxab pause      - pause all blockers (native settings restored)")
     self:Print("  /rgxab resume     - resume blockers")
     self:Print("  /rgxab status     - show section states")
+    self:Print("  /rgxab diag       - copy a diagnostics report")
     self:Print("  /ab works too, except in esES/esMX where Blizzard owns /ab (raid warning)")
 end
 
@@ -1427,6 +1403,16 @@ function addon:HandleSlash(msg)
         self:Print("global: " .. (self.db.enabled ~= false and "enabled" or "paused"))
         for _, section in ipairs(ABLogic.SECTIONS) do
             self:Print("  " .. section.title .. ": " .. (self.db[section.master] == true and "ON" or "off"))
+        end
+    elseif text == "diag" then
+        -- The debug page no longer carries its own copy button: the report is
+        -- part of the shared page layout everywhere, so it lives on the slash
+        -- command that every AB user already has.
+        local report = self:DiagnosticsText()
+        if RGX and type(RGX.ShowExportDialog) == "function" then
+            RGX:ShowExportDialog("Annoyance Blocker diagnostics", report)
+        else
+            self:Print(report)
         end
     else
         self:Print("unknown command '" .. text .. "' - /rgxab help")

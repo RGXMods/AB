@@ -271,12 +271,23 @@ function fakeUI:CreateOptionsPanel(opts)
     panel.SelectTab = function(_, index) self.selected = index end
     return panel
 end
-function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return levelFrame() end
 function fakeUI:CreateCard(_, opts)
     self.scopes = opts
     local card = widget()
     card.columns = { widget(), widget() }
     return card
+end
+function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return levelFrame() end
+-- The shared framework debug page: AB hands it the scope list and its own
+-- session state, the framework owns the band, master switch and scope card.
+function fakeUI:CreateDebugPage(_, opts)
+    self.debugPageOpts = opts
+    return widget()
+end
+-- A debug popout is a regression: the page lives inside the options panel.
+function fakeUI:CreateDebugDialog(opts)
+    self.debugDialogOpts = opts
+    return levelFrame()
 end
 fakeUI.CreateLabel, fakeUI.CreateButton, fakeUI.CreateSwitch, fakeUI.CreateCheckbox = widget, widget, widget, widget
 _G.RGXFramework.GetDesign = function() return { CreateSectionHeader = widget } end
@@ -293,12 +304,34 @@ stubAddon.db.enabled = false
 stubAddon:RefreshPanel()
 check("pause dims enabled tile", duel.icon.dim == true)
 capturedPanelOpts.headerAction.onClick()
+check("header bug opens the Debug page inside the panel",
+    stubAddon._currentPageId == "debug" and fakeUI.selected == stubAddon._tabIndexById.debug)
 capturedPanelOpts.headerAction.onClick()
-check("dialog is placed in the panel's strata, above it",
-    stubAddon.debugDialog.strata == "MEDIUM" and stubAddon.debugDialog.level == 14)
-check("single Escape dialog with BLU dimensions and scopes", #UISpecialFrames == 1 and fakeUI.dialogOpts.width == 660 and fakeUI.dialogOpts.height == 480 and fakeUI.scopes.columns == 2)
-stubAddon.debugDialog:OnHide()
-check("closing diagnostics returns to the selected section", not stubAddon._debugVisible and stubAddon._currentPageId == "duels")
+check("the header bug keeps selecting the same page, not a second window",
+    fakeUI.selected == stubAddon._tabIndexById.debug and stubAddon.debugDialog == nil)
+capturedPanelOpts.tabs[stubAddon._tabIndexById.debug].content(widget())
+check("debug content is the shared framework page with AB scopes",
+    type(fakeUI.debugPageOpts) == "table" and type(fakeUI.debugPageOpts.scopes) == "table"
+        and fakeUI.debugPageOpts.state == stubAddon._debugState)
+check("no debug popout window and no Escape dialog are created",
+    fakeUI.debugDialogOpts == nil and fakeUI.dialogOpts == nil and #UISpecialFrames == 0)
+local debugScopes = fakeUI.debugPageOpts.scopes or {}
+check("every debug scope carries a short description", #debugScopes == #ABLogic.SECTIONS)
+do
+    local described = true
+    for _, scope in ipairs(debugScopes) do
+        if type(scope.description) ~= "string" or #scope.description == 0 or #scope.description > 60 then
+            described = false
+        end
+    end
+    check("debug scope descriptions stay on one line", described)
+end
+check("debug state is session-local and starts off",
+    type(stubAddon._debugState) == "table" and stubAddon._debugState.enabled == false
+        and stubAddon.db.debugScopes == nil and stubAddon.db.debugState == nil)
+stubAddon:SelectPage("duels")
+check("navigation returns from the Debug page to a section",
+    stubAddon._currentPageId == "duels" and fakeUI.selected == stubAddon._tabIndexById.duels)
 CreateFrame, UISpecialFrames = oldFrame, oldSpecial
 _G.RGXFramework.GetUI = oldGetUI
 
