@@ -14,6 +14,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.10
+
+- Require RGX-Framework 2.28.5, which reopens the addon’s Settings page after the Blizzard Settings window is closed on Classic Era.
+
 ### v1.0.9
 
 - Fix Debug Options opening behind the Options window on Classic Era. Verified on Era 1.15.9.71313 and Forever 1.60.1.71346.

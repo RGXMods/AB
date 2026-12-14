@@ -49,9 +49,9 @@ addonNS = addonNS or {}
 
 local RGX = _G.RGXFramework
 if type(RGX) ~= "table" or type(RGX.RequireContract) ~= "function" then
-    error("AB requires RGX-Framework 2.28.4 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
+    error("AB requires RGX-Framework 2.28.5 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
 end
-RGX:RequireContract("AB", 1, "2.28.4")
+RGX:RequireContract("AB", 1, "2.28.5")
 
 --------------------------------------------------------------------------------
 -- Pure logic (no WoW calls: offline-testable)
