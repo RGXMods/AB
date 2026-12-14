@@ -49,9 +49,9 @@ addonNS = addonNS or {}
 
 local RGX = _G.RGXFramework
 if type(RGX) ~= "table" or type(RGX.RequireContract) ~= "function" then
-    error("AB requires RGX-Framework 2.28.2 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
+    error("AB requires RGX-Framework 2.28.3 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
 end
-RGX:RequireContract("AB", 1, "2.28.2")
+RGX:RequireContract("AB", 1, "2.28.3")
 
 --------------------------------------------------------------------------------
 -- Pure logic (no WoW calls: offline-testable)
@@ -350,10 +350,7 @@ local addon = RGXAddon "AB" {
         if self.db.OnProfileChanged then
             self.db:OnProfileChanged(function()
                 self:SyncAllNative()
-                if self.panel then
-                    self.panel:InvalidateAllTabs()
-                    self.panel:Refresh()
-                end
+                self:RefreshPanel()
             end)
         end
     end,
@@ -787,21 +784,8 @@ function addon:ToggleSection(sectionKey)
     end
 end
 
-function addon:TabIndexById()
-    if not self._tabIndexById then
-        local map = { general = 1 }
-        for index, section in ipairs(ABLogic.SECTIONS) do
-            map[section.key] = index + 1
-        end
-        map.profiles = #ABLogic.SECTIONS + 2
-        map.debug = #ABLogic.SECTIONS + 3
-        self._tabIndexById = map
-    end
-    return self._tabIndexById
-end
-
 function addon:SelectPage(id)
-    local index = self:TabIndexById()[id]
+    local index = self._tabIndexById[id]
     if not index or not self.panel then return end
     self._currentPageId = id
     self.panel:SelectTab(index)
@@ -813,6 +797,7 @@ function addon:RefreshPanel()
     self.panel:InvalidateAllTabs()
     self.panel:Refresh()
     self:UpdateNavHighlight()
+    for _, section in ipairs(ABLogic.SECTIONS) do self:ReportScope(section.key) end
 end
 
 function addon:StatsText()
@@ -861,7 +846,7 @@ function addon:BuildGeneralTab(frame)
     end
 
     local general = UI:CreateCard(columns[1], {
-        title = "General",
+        title = "General", icon = "Interface\\Icons\\Achievement_General",
         switch = {
             storage = self.db, key = "enabled", default = true,
             onChange = function()
@@ -880,7 +865,7 @@ function addon:BuildGeneralTab(frame)
         size = "small", color = "muted", wrap = true,
     }), { fill = true })
 
-    local activity = UI:CreateCard(columns[2], { title = "Activity" })
+    local activity = UI:CreateCard(columns[2], { title = "Activity", icon = "Interface\\Icons\\INV_Misc_Note_05" })
     flows[2]:Add(activity, { fill = true })
     activity.flow:Add(UI:CreateLabel(activity.content, {
         text = "Blocked so far, by section.", size = "small", color = "muted", wrap = true,
@@ -912,7 +897,7 @@ end
 function addon:BuildSectionTab(frame, section)
     local UI = assert(_G.RGXFramework:GetUI())
     local canvas = frame._rgxCanvas or frame
-    local columns = { UI:CreateColumns(canvas, 2, { gap = 14 }) }
+    local columns = { UI:CreateColumns(canvas, section.key == "social" and 2 or 1, { gap = 14 }) }
     local flows = {}
     for index, column in ipairs(columns) do
         flows[index] = UI:CreateFlowLayout(column, { gap = 10 })
@@ -921,7 +906,7 @@ function addon:BuildSectionTab(frame, section)
     -- The section's master switch lives in the card header, like AQoL and
     -- Professions; the body is tick boxes only.
     local main = UI:CreateCard(columns[1], {
-        title = section.title,
+        title = section.title, icon = section.icon,
         switch = {
             storage = self.db, key = section.master, default = false,
             onChange = function(value)
@@ -983,8 +968,9 @@ function addon:BuildSectionTab(frame, section)
     end
 
     main:AutoHeight()
-    for _, flow in ipairs(flows) do flow:Apply() end
-    frame:SetContentHeight(330)
+    local used = 0
+    for _, flow in ipairs(flows) do used = math.max(used, flow:Apply()) end
+    frame:SetContentHeight(used + 8)
 end
 
 function addon:DiagnosticsText()
@@ -1012,40 +998,71 @@ function addon:DiagnosticsText()
     return table.concat(lines, "\n")
 end
 
--- Debug is a real page, reached from the single header bug button and never
--- listed in the navigation, like Terrain Indicator. The chrome mirrors BLU's
--- debug page: a page header bar with the section icon and description.
+-- Diagnostics are session-local. Never write debug state into a blocker profile.
 function addon:BuildDebugTab(frame)
-    local UI = assert(_G.RGXFramework:GetUI())
-    local Design = _G.RGXDesign
-    local canvas = frame._rgxCanvas or frame
-    if Design and type(Design.CreateSectionHeader) == "function" then
-        local header = Design:CreateSectionHeader(canvas, "Debug Options", "Interface\\AddOns\\RGX-Framework\\media\\debug.tga")
-        header:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, 0)
-        header:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", 0, 0)
-        local description = header.description
-        if not description and header.CreateFontString then
-            description = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            description:SetPoint("LEFT", header.title or header, "RIGHT", 12, 0)
-        end
-        if description and description.SetText then
-            description:SetText("Diagnostics for bug reports")
-        end
+    local UI = RGX:GetUI()
+    local state = self._debugState
+    local gear = "Interface\\Icons\\INV_Misc_Gear_03"
+    local header = RGX:GetDesign():CreateSectionHeader(frame, "Debug Options", gear)
+    header:SetPoint("TOPLEFT", 10, -40)
+    header:SetPoint("TOPRIGHT", -10, -40)
+    local hint = UI:CreateLabel(header, { text = "Choose diagnostic messages printed to chat", size = "small", color = "muted" })
+    hint:SetPoint("LEFT", header.label, "RIGHT", 16, 0)
+    local master = UI:CreateSwitch(header, { storage = state, key = "enabled", default = false,
+        onChange = function(value) self:Print(value and "Debug ON" or "Debug OFF") end })
+    master:SetSize(84, 20)
+    master:SetPoint("RIGHT", -10, 0)
+    hint:SetPoint("RIGHT", master, "LEFT", -10, 0)
+    local scopes = UI:CreateCard(frame, { title = "Debug Scopes", icon = gear, height = 300, columns = 2 })
+    scopes:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -12)
+    scopes:SetPoint("TOPRIGHT", header, "BOTTOMRIGHT", 0, -12)
+    for index, section in ipairs(ABLogic.SECTIONS) do
+        local key = section.key
+        local column = (index - 1) % 2 + 1
+        local toggle = UI:CreateCheckbox(scopes.columns[column], section.title, {
+            storage = state, key = key, default = false,
+            onChange = function() self:ReportScope(key) end,
+        })
+        toggle:SetPoint("TOPLEFT", 30, -12 - math.floor((index - 1) / 2) * 40)
     end
-    local card = UI:CreateCard(canvas, { title = "AB diagnostics" })
-    card:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -42)
-    card:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", 0, -42)
-    card.flow:Add(UI:CreateLabel(card.content, {
-        text = self:DiagnosticsText(), size = "small", color = "muted", wrap = true,
-    }), { fill = true })
-    card.flow:Add(UI:CreateButton(card.content, {
-        text = "Copy diagnostics", width = 140, height = 22,
-        onClick = function()
-            _G.RGXFramework:ShowExportDialog("Annoyance Blocker diagnostics", self:DiagnosticsText())
-        end,
-    }))
-    card:AutoHeight()
-    frame:SetContentHeight(math.max(330, card:GetHeight() + 60))
+    local copy = UI:CreateButton(frame, {
+        text = "Copy diagnostics", width = 140, height = 24,
+        onClick = function() RGX:ShowExportDialog("Annoyance Blocker diagnostics", self:DiagnosticsText()) end,
+    })
+    copy:SetPoint("BOTTOMRIGHT", -14, 16)
+    local summary = UI:CreateLabel(frame, { text = "", size = "small", color = "muted", wrap = true })
+    summary:SetPoint("TOPLEFT", scopes, "BOTTOMLEFT", 0, -10)
+    summary:SetPoint("RIGHT", copy, "LEFT", -12, 0)
+    frame:HookScript("OnShow", function() summary:SetText(self:StatsText()) end)
+end
+
+function addon:ReportScope(key)
+    local state = self._debugState
+    if not state or not state.enabled or not state[key] then return end
+    local section = ABLogic.SECTION_BY_KEY[key]
+    local total = ABLogic.ActivityTotal(self.db.stats, key)
+    self:Print(section.title .. (self:SectionOn(key) and ": ON" or ": OFF") .. (total and ", blocked: " .. total or ""))
+end
+
+function addon:OpenDebugDialog()
+    if not self.debugDialog then
+        local dialog = RGX:GetUI():CreateConfigDialog(UIParent, {
+            name = "ABDebugDialog", title = "Debugging", width = 660, height = 480,
+        })
+        dialog:SetPoint("CENTER")
+        self._debugState = { enabled = false }
+        self:BuildDebugTab(dialog)
+        dialog:HookScript("OnHide", function()
+            self._debugVisible = false
+            self:UpdateNavHighlight()
+        end)
+        if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "ABDebugDialog") end
+        self.debugDialog = dialog
+    end
+    self._debugVisible = true
+    self:UpdateNavHighlight()
+    self.debugDialog:Show()
+    self.debugDialog:Raise()
 end
 
 --------------------------------------------------------------------------------
@@ -1135,6 +1152,12 @@ function addon:CreateNavButton(parent, text, icon, tooltipBody, onClick)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(text)
             if tooltipBody then GameTooltip:AddLine(tooltipBody, 1, 1, 1, true) end
+            local section = ABLogic.SECTION_BY_KEY[self.navSectionKey]
+            if section then
+                local on = addon.db[section.master] == true
+                GameTooltip:AddLine((on and "ON" or "OFF") .. (addon.db.enabled == false and " (paused)" or ""))
+                GameTooltip:AddLine("Left-click to open. Right-click to turn " .. (on and "off." or "on."), 1, 1, 1)
+            end
             GameTooltip:Show()
         end
     end)
@@ -1148,9 +1171,9 @@ end
 
 function addon:PaintNavButton(button)
     if not button or not button.SetBackdropColor then return end
-    local active = button.navId and button.navId == self._currentPageId
+    local active = not self._debugVisible and button.navId and button.navId == self._currentPageId
     local hover = button.navigationHover
-    local on = button.navSectionOn ~= false
+    local on = not button.navSectionKey or self:SectionOn(button.navSectionKey)
     local p = BRAND.primary
     if active then
         button:SetBackdropColor(NAV_IDLE_FILL[1] * 0.82 + p[1] * 0.18,
@@ -1254,12 +1277,6 @@ function addon:LayoutNavigation()
             button:SetSize(entry.width, entry.height)
             button:Show()
         end
-        if button.navSectionKey then
-            local section = ABLogic.SECTION_BY_KEY[button.navSectionKey]
-            button.navSectionOn = section and self.db[section.master] == true and self.db.enabled ~= false or false
-        else
-            button.navSectionOn = true
-        end
     end
     self:UpdateNavHighlight()
 end
@@ -1271,31 +1288,31 @@ function addon:BuildOptionsPanel()
     self._navButtons = {}
 
     local tabs = {
-        { text = "General", icon = "Interface\\Icons\\INV_Misc_Gear_08",
+        { id = "general", text = "General", icon = "Interface\\Icons\\INV_Misc_Gear_08",
           content = function(frame) self:BuildGeneralTab(frame) end },
     }
     for _, section in ipairs(ABLogic.SECTIONS) do
         local captured = section
         tabs[#tabs + 1] = {
-            text = captured.title, icon = captured.icon,
+            id = captured.key, text = captured.title, icon = captured.icon,
             content = function(frame) self:BuildSectionTab(frame, captured) end,
         }
     end
     tabs[#tabs + 1] = {
-        text = "Profiles", icon = "Interface\\Icons\\Ability_Marksmanship",
+        id = "profiles", text = "Profiles", icon = "Interface\\Icons\\Ability_Marksmanship",
         content = function(frame)
             UI:CreateProfilesPanel(frame._rgxCanvas or frame, {
                 db = self.db,
                 title = "Profiles",
                 description = "Create, switch, and manage saved blocker profiles.",
-                onChange = function() self:SyncAllNative() end,
+                onChange = function() self:SyncAllNative(); self:RefreshPanel() end,
             })
             frame:SetContentHeight(330)
         end,
     }
     tabs[#tabs + 1] = {
-        text = "Debug", icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
-        content = function(frame) self:BuildDebugTab(frame) end,
+        id = "debug", text = "Debug", icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
+        content = function() self:OpenDebugDialog() end,
     }
 
     local Design = _G.RGXDesign
@@ -1304,7 +1321,8 @@ function addon:BuildOptionsPanel()
         local ok, value = pcall(function() return Design:RegisterBrand("AB", BRAND, nil) end)
         if ok then brandObj = value end
     end
-    local layout = ABLogic.ComputeNavLayout(840)
+    self._tabIndexById = {}
+    for index, tab in ipairs(tabs) do self._tabIndexById[tab.id] = index end
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         addonBrand = brandObj,
@@ -1320,35 +1338,17 @@ function addon:BuildOptionsPanel()
         openInSettings = true,
         registerInSettings = true,
         closeButton = false,
-        bannerHeight = layout.height,
+        bannerHeight = NAV_TOP * 2 + NAV_ROWS * NAV_TILE_HEIGHT + (NAV_ROWS - 1) * NAV_GAP,
         headerAction = {
             icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
             tooltip = "Open AB diagnostics",
             onClick = function()
-                self:SelectPage("debug")
+                self:OpenDebugDialog()
             end,
         },
         theme = BRAND,
         tabs = tabs,
     })
-
-    -- The framework can switch tabs itself (open, profile change, its own
-    -- header action); keep the nav highlight and debug state in step.
-    if type(self.panel.SelectTab) == "function" then
-        local baseSelectTab = self.panel.SelectTab
-        self.panel.SelectTab = function(panel, index)
-            baseSelectTab(panel, index)
-            local map = self:TabIndexById()
-            if index == map.debug then
-                self._currentPageId = "debug"
-            elseif index == map.profiles then
-                self._currentPageId = "profiles"
-            elseif index == 1 then
-                self._currentPageId = "general"
-            end
-            self:UpdateNavHighlight()
-        end
-    end
 
     -- The framework banner frame sits under the panel chrome, so a button
     -- parented to it never sees the mouse. Host the navigation on its own
@@ -1403,12 +1403,12 @@ function addon:HandleSlash(msg)
     elseif text == "pause" then
         self.db.enabled = false
         self:SyncAllNative()
-        if self.panel then self.panel:InvalidateAllTabs(); self.panel:Refresh() end
+        self:RefreshPanel()
         self:Print("paused — all blockers off, native settings restored")
     elseif text == "resume" then
         self.db.enabled = true
         self:SyncAllNative()
-        if self.panel then self.panel:InvalidateAllTabs(); self.panel:Refresh() end
+        self:RefreshPanel()
         self:Print("resumed")
     elseif text == "status" then
         self:Print("global: " .. (self.db.enabled ~= false and "enabled" or "paused"))

@@ -10,7 +10,19 @@ AB is the successor to RGXBlocks. It is being developed with BLU's interface con
 - SavedVariables: `ABDB`
 - Canonical development: GitLab `rgxmods/warcraft/AB`
 
+Left-click any tile to configure it, even when OFF. Right-click toggles the section. Social → Trusted players also controls exceptions for Duels and Groups. Block everyone overrides those exceptions.
+
 ## Release notes
+
+### v1.0.7
+
+- Open the bug button for session-only Debug Options, two columns of scopes and Copy diagnostics. Escape returns to the previous page.
+- Profile changes and pause/resume repaint the navigation immediately. Only Social splits its settings into two columns.
+- Requires RGX-Framework 2.28.3 for section icons and the CurseForge artwork.
+
+### v1.0.4–1.0.6
+
+- Added grouped navigation, header switches, Activity totals and the single diagnostics entry. Fixed tile clicks and hover errors.
 
 ### v1.0.3
 
