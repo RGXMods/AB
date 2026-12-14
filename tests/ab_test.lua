@@ -271,12 +271,33 @@ function fakeUI:CreateOptionsPanel(opts)
     panel.SelectTab = function(_, index) self.selected = index end
     return panel
 end
-function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return levelFrame() end
 function fakeUI:CreateCard(_, opts)
     self.scopes = opts
     local card = widget()
     card.columns = { widget(), widget() }
     return card
+end
+function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return levelFrame() end
+-- The shared framework debug dialog: AB hands it the page options and the host
+-- panel, the framework owns geometry, placement and Escape registration.
+function fakeUI:CreateDebugPage(_, opts)
+    self.debugPageOpts = opts
+    local page = widget()
+    -- The shared page holds the scopes in one two-column card.
+    self:CreateCard(page, { title = "Debug Scopes", columns = 2 })
+    return page
+end
+function fakeUI:CreateDebugDialog(opts)
+    self.debugDialogOpts = opts
+    local dialog = self:CreateConfigDialog(UIParent, opts)
+    local host = opts.host
+    if host then
+        dialog:SetFrameStrata(host:GetFrameStrata())
+        dialog:SetFrameLevel(host:GetFrameLevel() + 10)
+    end
+    dialog.page = self:CreateDebugPage(dialog, opts)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, opts.name) end
+    return dialog
 end
 fakeUI.CreateLabel, fakeUI.CreateButton, fakeUI.CreateSwitch, fakeUI.CreateCheckbox = widget, widget, widget, widget
 _G.RGXFramework.GetDesign = function() return { CreateSectionHeader = widget } end
@@ -297,6 +318,22 @@ capturedPanelOpts.headerAction.onClick()
 check("dialog is placed in the panel's strata, above it",
     stubAddon.debugDialog.strata == "MEDIUM" and stubAddon.debugDialog.level == 14)
 check("single Escape dialog with BLU dimensions and scopes", #UISpecialFrames == 1 and fakeUI.dialogOpts.width == 660 and fakeUI.dialogOpts.height == 480 and fakeUI.scopes.columns == 2)
+check("debug dialog places itself against the addon panel",
+    fakeUI.debugDialogOpts.host == stubAddon.panel)
+local debugScopes = fakeUI.debugDialogOpts.scopes or {}
+check("every debug scope carries a short description", #debugScopes == #ABLogic.SECTIONS)
+do
+    local described = true
+    for _, scope in ipairs(debugScopes) do
+        if type(scope.description) ~= "string" or #scope.description == 0 or #scope.description > 60 then
+            described = false
+        end
+    end
+    check("debug scope descriptions stay on one line", described)
+end
+check("debug state is session-local and starts off",
+    type(stubAddon._debugState) == "table" and stubAddon._debugState.enabled == false
+        and stubAddon.db.debugScopes == nil and stubAddon.db.debugState == nil)
 stubAddon.debugDialog:OnHide()
 check("closing diagnostics returns to the selected section", not stubAddon._debugVisible and stubAddon._currentPageId == "duels")
 CreateFrame, UISpecialFrames = oldFrame, oldSpecial
