@@ -22,7 +22,13 @@ function stubAddon:Warn(msg) self:Print(msg) end
 function stubAddon:Error(msg) self:Print(msg) end
 function stubAddon:RegisterEvent() end
 
-_G.RGXFramework = { RequireContract = function() return true end }
+local requestedMinimum
+_G.RGXFramework = {
+    RequireContract = function(_, _, _, minimum)
+        requestedMinimum = minimum
+        return true
+    end,
+}
 _G.RGXAddon = function(name, opts)
     if type(opts) == "table" then
         capturedOpts = opts
@@ -43,6 +49,12 @@ if not chunk then
     os.exit(1)
 end
 chunk("AB", namespace)
+
+local toc = assert(io.open("AB.toc", "r"))
+local tocMinimum = toc:read("*a"):match("## X%-RGX%-Framework%-MinVersion:%s*(%d+%.%d+%.%d+)")
+toc:close()
+check("Debug page Framework minimum is enforced at load and agrees with the TOC",
+    requestedMinimum == "2.28.6" and requestedMinimum == tocMinimum)
 
 check("contract opts captured", type(capturedOpts) == "table" and capturedOpts.brand == "8B1538")
 check("minimap disabled and rgxab slash registered",
