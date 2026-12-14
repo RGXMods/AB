@@ -14,6 +14,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.9
+
+- Fix Debug Options opening behind the Options window on Classic Era. Verified on Era 1.15.9.71313 and Forever 1.60.1.71346.
+
 ### v1.0.8
 
 - Use AB’s own 64px CurseForge project icon in the AddOns list and Settings. Match BLU card gutters and apply AB colours to debug scopes.
