@@ -235,6 +235,55 @@ if capturedPanelOpts then
     check("Debug stays a page without a second navigation entry", debugTabs == 1)
     check("no navigation tile is labelled Debug", seen.debug == nil)
 end
+local oldFrame, oldSpecial = CreateFrame, UISpecialFrames
+local function widget()
+    local f = anyFrame()
+    f.GetWidth = function() return 682 end
+    f.GetHeight = function() return 87 end
+    f.GetFrameLevel = function() return 2 end
+    f.CreateTexture = widget
+    f.CreateFontString = widget
+    f.SetScript = function(self, key, fn) self[key] = fn end
+    f.HookScript = f.SetScript
+    f.SetDesaturated = function(self, value) self.dim = value end
+    return f
+end
+CreateFrame, UISpecialFrames = widget, {}
+local banner = widget()
+local makePanel = fakeUI.CreateOptionsPanel
+function fakeUI:CreateOptionsPanel(opts)
+    local panel = makePanel(self, opts)
+    panel.bannerFrame = banner
+    panel.SelectTab = function(_, index) self.selected = index end
+    return panel
+end
+function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return widget() end
+function fakeUI:CreateCard(_, opts)
+    self.scopes = opts
+    local card = widget()
+    card.columns = { widget(), widget() }
+    return card
+end
+fakeUI.CreateLabel, fakeUI.CreateButton, fakeUI.CreateSwitch, fakeUI.CreateCheckbox = widget, widget, widget, widget
+_G.RGXFramework.GetDesign = function() return { CreateSectionHeader = widget } end
+stubAddon:BuildOptionsPanel()
+local duel = stubAddon._navButtons[3]
+check("real banner paints all ten controls with Duels OFF", #stubAddon._navButtons == 10 and duel.icon.dim == true)
+duel:OnClick("LeftButton")
+check("OFF tile opens by id", fakeUI.selected == stubAddon._tabIndexById.duels)
+local master = ABLogic.SECTION_BY_KEY.duels.master
+stubAddon.db[master] = true
+stubAddon:RefreshPanel()
+check("refresh lights enabled tile", duel.icon.dim == false)
+stubAddon.db.enabled = false
+stubAddon:RefreshPanel()
+check("pause dims enabled tile", duel.icon.dim == true)
+capturedPanelOpts.headerAction.onClick()
+capturedPanelOpts.headerAction.onClick()
+check("single Escape dialog with BLU dimensions and scopes", #UISpecialFrames == 1 and fakeUI.dialogOpts.width == 660 and fakeUI.dialogOpts.height == 480 and fakeUI.scopes.columns == 2)
+stubAddon.debugDialog:OnHide()
+check("closing diagnostics returns to the selected section", not stubAddon._debugVisible and stubAddon._currentPageId == "duels")
+CreateFrame, UISpecialFrames = oldFrame, oldSpecial
 _G.RGXFramework.GetUI = oldGetUI
 
 stubAddon.db = {}
