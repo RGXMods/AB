@@ -1042,33 +1042,14 @@ function addon:ReportScope(key)
     self:Print(section.title .. (self:SectionOn(key) and ": ON" or ": OFF") .. (total and ", blocked: " .. total or ""))
 end
 
-function addon:OpenDebugDialog()
-    if not self.debugDialog then
-        local UI = RGX:GetUI()
-        local options = self:DebugPageOptions()
-        options.name = "ABDebugDialog"
-        options.title = "Debugging"
-        options.width = 660
-        options.height = 480
-        -- The shared dialog sits above whichever container hosts AB's options
-        -- page, so it opens over Blizzard Settings on Classic Era too.
-        options.host = self.panel
-        local dialog
-        if self._brand then
-            dialog = self._brand:Build(function() return UI:CreateDebugDialog(options) end)
-        else
-            dialog = UI:CreateDebugDialog(options)
-        end
-        dialog:HookScript("OnHide", function()
-            self._debugVisible = false
-            self:UpdateNavHighlight()
-        end)
-        self.debugDialog = dialog
-    end
-    self._debugVisible = true
-    self:UpdateNavHighlight()
-    self.debugDialog:Show()
-    self.debugDialog:Raise()
+-- Debug is a page inside the options panel, reached from the header bug icon,
+-- exactly like Terrain Indicator. No popout window, no second navigation tile.
+function addon:BuildDebugTab(frame)
+    local page = RGX:GetUI():CreateDebugPage(frame, self:DebugPageOptions())
+    frame.page = page
+    -- Band, gap and the scopes card, plus the page's own inset.
+    local rows = math.max(1, math.ceil(#self:DebugScopes() / 2))
+    frame:SetContentHeight(10 + 44 + 12 + (42 + 4 + rows * 40 + 12) + 10)
 end
 
 --------------------------------------------------------------------------------
@@ -1177,7 +1158,7 @@ end
 
 function addon:PaintNavButton(button)
     if not button or not button.SetBackdropColor then return end
-    local active = not self._debugVisible and button.navId and button.navId == self._currentPageId
+    local active = button.navId and button.navId == self._currentPageId
     local hover = button.navigationHover
     local on = not button.navSectionKey or self:SectionOn(button.navSectionKey)
     local p = BRAND.primary
@@ -1318,7 +1299,7 @@ function addon:BuildOptionsPanel()
     }
     tabs[#tabs + 1] = {
         id = "debug", text = "Debug", icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
-        content = function() self:OpenDebugDialog() end,
+        content = function(frame) self:BuildDebugTab(frame) end,
     }
 
     local Design = _G.RGXDesign
@@ -1350,7 +1331,7 @@ function addon:BuildOptionsPanel()
             icon = "Interface\\AddOns\\RGX-Framework\\media\\debug.tga",
             tooltip = "Open AB diagnostics",
             onClick = function()
-                self:OpenDebugDialog()
+                self:SelectPage("debug")
             end,
         },
         theme = BRAND,
