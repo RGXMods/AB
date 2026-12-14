@@ -250,14 +250,28 @@ local function widget()
 end
 CreateFrame, UISpecialFrames = widget, {}
 local banner = widget()
+local function levelFrame()
+    local f = widget()
+    f.strata, f.level = "MEDIUM", 4
+    f.SetFrameStrata = function(self, value) self.strata = value end
+    f.SetFrameLevel = function(self, value) self.level = value end
+    f.GetFrameStrata = function() return "MEDIUM" end
+    f.GetFrameLevel = function() return 4 end
+    return f
+end
+
 local makePanel = fakeUI.CreateOptionsPanel
 function fakeUI:CreateOptionsPanel(opts)
     local panel = makePanel(self, opts)
+    panel.strata, panel.level = "MEDIUM", 4
+    panel.SetFrameStrata = function(self, value) self.strata = value end
+    panel.GetFrameStrata = function() return "MEDIUM" end
+    panel.GetFrameLevel = function() return 4 end
     panel.bannerFrame = banner
     panel.SelectTab = function(_, index) self.selected = index end
     return panel
 end
-function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return widget() end
+function fakeUI:CreateConfigDialog(_, opts) self.dialogOpts = opts; return levelFrame() end
 function fakeUI:CreateCard(_, opts)
     self.scopes = opts
     local card = widget()
@@ -280,6 +294,8 @@ stubAddon:RefreshPanel()
 check("pause dims enabled tile", duel.icon.dim == true)
 capturedPanelOpts.headerAction.onClick()
 capturedPanelOpts.headerAction.onClick()
+check("dialog is placed in the panel's strata, above it",
+    stubAddon.debugDialog.strata == "MEDIUM" and stubAddon.debugDialog.level == 14)
 check("single Escape dialog with BLU dimensions and scopes", #UISpecialFrames == 1 and fakeUI.dialogOpts.width == 660 and fakeUI.dialogOpts.height == 480 and fakeUI.scopes.columns == 2)
 stubAddon.debugDialog:OnHide()
 check("closing diagnostics returns to the selected section", not stubAddon._debugVisible and stubAddon._currentPageId == "duels")

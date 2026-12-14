@@ -1050,6 +1050,14 @@ function addon:OpenDebugDialog()
             name = "ABDebugDialog", title = "Debugging", width = 660, height = 480,
         })
         dialog:SetPoint("CENTER")
+        -- Sit above whichever container hosts the options panel. Blizzard
+        -- Settings is a different strata on Classic Era than on Forever, and
+        -- a fixed FULLSCREEN_DIALOG dialog ends up behind it there.
+        local panel = self.panel
+        local strata = panel and panel.GetFrameStrata and panel:GetFrameStrata()
+        if type(strata) == "string" then dialog:SetFrameStrata(strata) end
+        local level = panel and panel.GetFrameLevel and panel:GetFrameLevel()
+        if type(level) == "number" then dialog:SetFrameLevel(level + 10) end
         self._debugState = { enabled = false }
         if self._brand then
             self._brand:Build(function() self:BuildDebugTab(dialog) end)
