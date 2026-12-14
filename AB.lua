@@ -49,9 +49,9 @@ addonNS = addonNS or {}
 
 local RGX = _G.RGXFramework
 if type(RGX) ~= "table" or type(RGX.RequireContract) ~= "function" then
-    error("AB requires RGX-Framework 2.28.3 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
+    error("AB requires RGX-Framework 2.28.4 or newer with the RGX contract compatibility handshake. Update RGX-Framework.", 0)
 end
-RGX:RequireContract("AB", 1, "2.28.3")
+RGX:RequireContract("AB", 1, "2.28.4")
 
 --------------------------------------------------------------------------------
 -- Pure logic (no WoW calls: offline-testable)
@@ -839,7 +839,7 @@ end
 function addon:BuildGeneralTab(frame)
     local UI = assert(_G.RGXFramework:GetUI())
     local canvas = frame._rgxCanvas or frame
-    local columns = { UI:CreateColumns(canvas, 2, { gap = 14 }) }
+    local columns = { UI:CreateColumns(canvas, 2, { gap = 8 }) }
     local flows = {}
     for index, column in ipairs(columns) do
         flows[index] = UI:CreateFlowLayout(column, { gap = 10 })
@@ -897,7 +897,7 @@ end
 function addon:BuildSectionTab(frame, section)
     local UI = assert(_G.RGXFramework:GetUI())
     local canvas = frame._rgxCanvas or frame
-    local columns = { UI:CreateColumns(canvas, section.key == "social" and 2 or 1, { gap = 14 }) }
+    local columns = { UI:CreateColumns(canvas, section.key == "social" and 2 or 1, { gap = 8 }) }
     local flows = {}
     for index, column in ipairs(columns) do
         flows[index] = UI:CreateFlowLayout(column, { gap = 10 })
@@ -949,7 +949,7 @@ function addon:BuildSectionTab(frame, section)
     end
 
     if section.key == "social" then
-        local side = UI:CreateCard(columns[2], { title = "Trusted players" })
+        local side = UI:CreateCard(columns[2], { title = "Trusted players", icon = "Interface\\Icons\\INV_Misc_GroupLooking" })
         flows[2]:Add(side, { fill = true })
         local function exceptionToggle(key, label)
             side.flow:Add(UI:CreateCheckbox(side.content, label, {
@@ -1051,7 +1051,11 @@ function addon:OpenDebugDialog()
         })
         dialog:SetPoint("CENTER")
         self._debugState = { enabled = false }
-        self:BuildDebugTab(dialog)
+        if self._brand then
+            self._brand:Build(function() self:BuildDebugTab(dialog) end)
+        else
+            self:BuildDebugTab(dialog)
+        end
         dialog:HookScript("OnHide", function()
             self._debugVisible = false
             self:UpdateNavHighlight()
@@ -1303,7 +1307,7 @@ function addon:BuildOptionsPanel()
         content = function(frame)
             UI:CreateProfilesPanel(frame._rgxCanvas or frame, {
                 db = self.db,
-                title = "Profiles",
+                title = "Profiles", icon = "Interface\\Icons\\Ability_Marksmanship",
                 description = "Create, switch, and manage saved blocker profiles.",
                 onChange = function() self:SyncAllNative(); self:RefreshPanel() end,
             })
@@ -1321,6 +1325,7 @@ function addon:BuildOptionsPanel()
         local ok, value = pcall(function() return Design:RegisterBrand("AB", BRAND, nil) end)
         if ok then brandObj = value end
     end
+    self._brand = brandObj
     self._tabIndexById = {}
     for index, tab in ipairs(tabs) do self._tabIndexById[tab.id] = index end
     self.panel = UI:CreateOptionsPanel({
@@ -1328,7 +1333,7 @@ function addon:BuildOptionsPanel()
         addonBrand = brandObj,
         title = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r",
         sidebarTitle = "Annoyance Blocker",
-        icon = "Interface\\AddOns\\RGX-Framework\\media\\square.tga",
+        icon = "Interface\\AddOns\\AB\\media\\icon.tga",
         subtitle = "Less noise. More gameplay.",
         author = "DonnieDice",
         width = 840,

@@ -14,6 +14,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.8
+
+- Use AB’s own 64px CurseForge project icon in the AddOns list and Settings. Match BLU card gutters and apply AB colours to debug scopes.
+
 ### v1.0.7
 
 - Open the bug button for session-only Debug Options, two columns of scopes and Copy diagnostics. Escape returns to the previous page.
