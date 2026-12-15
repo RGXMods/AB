@@ -1084,7 +1084,27 @@ local BRAND = { primary = { 0.545, 0.082, 0.220 }, accent = { 0.741, 0.765, 0.78
 local NAV_IDLE_FILL = { 19/255, 27/255, 37/255 }
 local NAV_IDLE_BORDER = { 43/255, 57/255, 75/255 }
 local NAV_IDLE_TEXT = { 201/255, 209/255, 217/255 }
-local NAV_ACTIVE_TEXT = { 0.929, 0.420, 0.522 }
+
+local function NavPrimary(self)
+    local brand = self._brand
+    if brand and type(brand.Color) == "function" then
+        local r, g, b = brand:Color("primary")
+        if type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            return r, g, b
+        end
+    end
+    return BRAND.primary[1], BRAND.primary[2], BRAND.primary[3]
+end
+
+local function ReadableNavText(r, g, b)
+    -- Bright global presets already read well on the dark tiles. Lift only a
+    -- dark primary (including AB's own #8B1538) toward white for active text;
+    -- borders and selected fills keep the exact resolved brand color.
+    local luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    if luminance >= 0.35 then return r, g, b end
+    local lift = 0.45
+    return r + (1 - r) * lift, g + (1 - g) * lift, b + (1 - b) * lift
+end
 
 -- Navigation order is independent of ABLogic.SECTIONS: tests and saved keys
 -- depend on that registry, display position must not.
@@ -1182,21 +1202,22 @@ function addon:PaintNavButton(button)
     local active = button.navId and button.navId == self._currentPageId
     local hover = button.navigationHover
     local on = not button.navSectionKey or self:SectionOn(button.navSectionKey)
-    local p = BRAND.primary
+    local pr, pg, pb = NavPrimary(self)
     if active then
-        button:SetBackdropColor(NAV_IDLE_FILL[1] * 0.82 + p[1] * 0.18,
-            NAV_IDLE_FILL[2] * 0.82 + p[2] * 0.18, NAV_IDLE_FILL[3] * 0.82 + p[3] * 0.18, 1)
-        button:SetBackdropBorderColor(p[1], p[2], p[3], 1)
+        button:SetBackdropColor(NAV_IDLE_FILL[1] * 0.82 + pr * 0.18,
+            NAV_IDLE_FILL[2] * 0.82 + pg * 0.18, NAV_IDLE_FILL[3] * 0.82 + pb * 0.18, 1)
+        button:SetBackdropBorderColor(pr, pg, pb, 1)
     elseif hover then
         button:SetBackdropColor(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
-        button:SetBackdropBorderColor(p[1], p[2], p[3], 1)
+        button:SetBackdropBorderColor(pr, pg, pb, 1)
     else
         button:SetBackdropColor(NAV_IDLE_FILL[1], NAV_IDLE_FILL[2], NAV_IDLE_FILL[3], 1)
         button:SetBackdropBorderColor(NAV_IDLE_BORDER[1], NAV_IDLE_BORDER[2], NAV_IDLE_BORDER[3], 1)
     end
     if button.label then
         if active then
-            button.label:SetTextColor(NAV_ACTIVE_TEXT[1], NAV_ACTIVE_TEXT[2], NAV_ACTIVE_TEXT[3], 1)
+            local tr, tg, tb = ReadableNavText(pr, pg, pb)
+            button.label:SetTextColor(tr, tg, tb, 1)
         else
             button.label:SetTextColor(NAV_IDLE_TEXT[1], NAV_IDLE_TEXT[2], NAV_IDLE_TEXT[3], on and 1 or 0.5)
         end
