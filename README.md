@@ -14,6 +14,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.14
+
+- Changing the Framework theme now repaints AB's custom navigation immediately alongside the Framework-owned header, cards and switches. v1.0.13 resolved the colors on the next navigation repaint; this release closes the live-update gap.
+
 ### v1.0.13
 
 - Fixed options navigation using hard-coded red while Framework headers, cards and switches followed the global theme. Navigation now resolves the same active brand color on every repaint.
