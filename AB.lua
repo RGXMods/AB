@@ -1231,6 +1231,13 @@ function addon:UpdateNavHighlight()
     end
 end
 
+function addon:SetPanelBrand(brand)
+    self._brand = brand
+    if brand and type(brand.OnChange) == "function" then
+        brand:OnChange(function() self:UpdateNavHighlight() end)
+    end
+end
+
 function addon:BuildNavigation(frame)
     if not self.navFrame then
         self._navButtons = {}
@@ -1350,7 +1357,7 @@ function addon:BuildOptionsPanel()
         local ok, value = pcall(function() return Design:RegisterBrand("AB", BRAND, nil) end)
         if ok then brandObj = value end
     end
-    self._brand = brandObj
+    self:SetPanelBrand(brandObj)
     self._tabIndexById = {}
     for index, tab in ipairs(tabs) do self._tabIndexById[tab.id] = index end
     self.panel = UI:CreateOptionsPanel({

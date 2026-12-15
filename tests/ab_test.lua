@@ -148,6 +148,16 @@ resolvedPrimary = { 0.545, 0.082, 0.220 }
 local fallbackNav = paintedNavButton()
 check("missing brand object retains the RGX red fallback",
     fallbackNav.border[1] == 0.545 and fallbackNav.border[2] == 0.082 and fallbackNav.border[3] == 0.220)
+local themeListener
+local originalUpdateNav = stubAddon.UpdateNavHighlight
+local themeRepaints = 0
+stubAddon.UpdateNavHighlight = function() themeRepaints = themeRepaints + 1 end
+stubAddon:SetPanelBrand({ OnChange = function(_, listener) themeListener = listener end })
+check("panel brand change registers a navigation listener", type(themeListener) == "function")
+themeListener()
+check("live brand change repaints custom navigation immediately", themeRepaints == 1)
+stubAddon.UpdateNavHighlight = originalUpdateNav
+stubAddon._brand = nil
 
 check("ABLogic module attached", type(ABLogic) == "table" and type(ABLogic.IsTrusted) == "function")
 
