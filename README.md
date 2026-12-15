@@ -14,6 +14,14 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.12
+
+- Fixed every blocker that reads an event payload: Framework event callbacks receive the event name first, so Duels, Groups, Movies and shared-quest handlers were checking the event name instead of the player or cinematic.
+- Fixed guildless characters failing open as trusted. A character with no guild now has a known empty roster instead of an unavailable one, so strangers are blocked again. A missing guild API still fails open.
+- Fixed chat filters reading the chat frame as the message text. Repeated-message hiding and friend online/offline hiding now use the real client filter arguments, and literal `|` characters are treated as ordinary message text.
+- Shared-quest detection queries the quest unit token instead of passing a display name to `UnitIsPlayer`/`UnitInParty`.
+- No default changes: every blocker and every section master still starts OFF.
+
 ### v1.0.11
 
 - The header bug icon now opens Debug as a page inside options, exactly like Terrain Indicator. No popout window.
