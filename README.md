@@ -14,6 +14,11 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.13
+
+- Fixed options navigation using hard-coded red while Framework headers, cards and switches followed the global theme. Navigation now resolves the same active brand color on every repaint.
+- With the global override off, AB keeps its RGX red brand. Dark primaries are lightened only for active text so labels remain readable; borders and selected fills keep the exact resolved color.
+
 ### v1.0.12
 
 - Fixed every blocker that reads an event payload: Framework event callbacks receive the event name first, so Duels, Groups, Movies and shared-quest handlers were checking the event name instead of the player or cinematic.

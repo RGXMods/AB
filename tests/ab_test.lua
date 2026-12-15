@@ -111,6 +111,44 @@ for _, width in ipairs({ 600, 682, 840 }) do
         math.abs((layout.management[2].y - layout.management[2].height) - (layout.tiles[5].y - 31)) < 1e-6)
     check("layout " .. width .. ": nav height is block + 2 * 10", math.abs(layout.height - (67 + 20)) < 1e-6)
 end
+
+-- --- Navigation colors follow the resolved addon/global brand -----------------
+local resolvedPrimary = { 0.000, 0.902, 1.000 }
+stubAddon._brand = { Color = function(_, key)
+    if key == "primary" then return resolvedPrimary[1], resolvedPrimary[2], resolvedPrimary[3] end
+    return 1, 1, 1
+end }
+local function paintedNavButton()
+    local button = { navId = "general", label = {}, icon = {} }
+    function button:SetBackdropColor(...) self.fill = { ... } end
+    function button:SetBackdropBorderColor(...) self.border = { ... } end
+    function button.label:SetTextColor(...) self.color = { ... } end
+    function button.icon:SetDesaturated(value) self.desaturated = value end
+    stubAddon._currentPageId = "general"
+    stubAddon:PaintNavButton(button)
+    return button
+end
+local cyanNav = paintedNavButton()
+check("global cyan paints the active navigation border",
+    cyanNav.border[1] == 0 and cyanNav.border[2] == 0.902 and cyanNav.border[3] == 1)
+check("bright global primary remains the active text color",
+    cyanNav.label.color[1] == 0 and cyanNav.label.color[2] == 0.902 and cyanNav.label.color[3] == 1)
+resolvedPrimary = { 0.545, 0.082, 0.220 }
+local redNav = paintedNavButton()
+check("per-addon mode keeps the exact RGX red navigation border",
+    redNav.border[1] == 0.545 and redNav.border[2] == 0.082 and redNav.border[3] == 0.220)
+check("dark red is lifted only for readable active text",
+    redNav.label.color[1] > 0.545 and redNav.label.color[2] > 0.082 and redNav.label.color[3] > 0.220)
+resolvedPrimary = { 1.000, 0.843, 0.000 }
+stubAddon:PaintNavButton(redNav)
+check("repainting an existing tile follows a live theme change",
+    redNav.border[1] == 1 and redNav.border[2] == 0.843 and redNav.border[3] == 0)
+stubAddon._brand = nil
+resolvedPrimary = { 0.545, 0.082, 0.220 }
+local fallbackNav = paintedNavButton()
+check("missing brand object retains the RGX red fallback",
+    fallbackNav.border[1] == 0.545 and fallbackNav.border[2] == 0.082 and fallbackNav.border[3] == 0.220)
+
 check("ABLogic module attached", type(ABLogic) == "table" and type(ABLogic.IsTrusted) == "function")
 
 -- --- Section registry vs defaults --------------------------------------------
