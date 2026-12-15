@@ -35,8 +35,12 @@
 --   C_PartyInfo.ConfirmReadyCheck native (GlobalAPI dump).
 -- - CINEMATIC_START {canBeCancelled}: CinematicDocumentation.lua; StopCinematic
 --   native there. PLAY_MOVIE -> MovieFrame:FinishMovie (MovieFrame.lua mixin).
--- - ChatFrameUtil.AddMessageEventFilter passes 14 args; lineID is arg 11 and
---   NeverSecret on Retail/Forever (ChatFrameFilters.lua, ChatInfoDocumentation).
+-- - ChatFrameUtil.AddMessageEventFilter callbacks receive
+--   (chatFrame, event, text, sender, language, channel, ...) and 14 message
+--   args; lineID is the 13th callback argument (ChatFrameFilters.lua
+--   ProcessFilters, ChatFrameOverrides.lua MessageEventHandler).
+-- - Framework event callbacks receive the event name first:
+--   callback(event, payload...) (docs/QUICK-START.md "Register Events").
 -- - BNGetNumFriendInvites/BNGetFriendInviteInfo/BNDeclineFriendInvite are
 --   native globals (GlobalAPI dump); C_BattleNet.GetFriendInviteInfo mirrors.
 -- - Localized literals are taken from the running client's globals
@@ -470,17 +474,24 @@ function addon:BuildTrustedSets(force)
     end
     if anyFriendSource then friends = friendSet end
 
-    if type(_G.IsInGuild) == "function" and _G.IsInGuild()
-        and type(_G.GetNumGuildMembers) == "function" and type(_G.GetGuildRosterInfo) == "function" then
-        local guildSet = {}
-        local total = safeCall(_G.GetNumGuildMembers)
-        if type(total) == "number" then
-            for i = 1, total do
-                local name, _, _, _, _, _, _, _, online, _, _, _, _, mobile = _G.GetGuildRosterInfo(i)
-                local normalized = ABLogic.NormalizeName(safeText(name))
-                if normalized and online then guildSet[normalized] = true end
+    if type(_G.IsInGuild) == "function" then
+        local inGuild = safeCall(_G.IsInGuild)
+        if inGuild == false then
+            -- No guild is a known, empty roster, not an unavailable identity:
+            -- otherwise every stranger would fail open as trusted.
+            guild = {}
+        elseif inGuild == true
+            and type(_G.GetNumGuildMembers) == "function" and type(_G.GetGuildRosterInfo) == "function" then
+            local guildSet = {}
+            local total = safeCall(_G.GetNumGuildMembers)
+            if type(total) == "number" and total > 0 then
+                for i = 1, total do
+                    local name, _, _, _, _, _, _, _, online, _, _, _, _, mobile = _G.GetGuildRosterInfo(i)
+                    local normalized = ABLogic.NormalizeName(safeText(name))
+                    if normalized and online then guildSet[normalized] = true end
+                end
+                guild = guildSet
             end
-            guild = guildSet
         end
     end
 
@@ -533,14 +544,14 @@ function addon:RegisterBlockerEvents()
         hidePopup("DUEL_TO_THE_DEATH_REQUESTED")
         self:Bump("duels")
     end
-    self:RegisterEvent("DUEL_REQUESTED", function(name)
+    self:RegisterEvent("DUEL_REQUESTED", function(_, name)
         if active("duels", "blockDuels") then blockDuel(safeText(name)) end
     end, "ab_duel")
-    self:RegisterEvent("DUEL_TO_THE_DEATH_REQUESTED", function(name)
+    self:RegisterEvent("DUEL_TO_THE_DEATH_REQUESTED", function(_, name)
         if active("duels", "blockDuels") then blockDuel(safeText(name)) end
     end, "ab_dueldeath")
 
-    self:RegisterEvent("PARTY_INVITE_REQUEST", function(name, _, _, _, _, _, _, inviterGUID)
+    self:RegisterEvent("PARTY_INVITE_REQUEST", function(_, name)
         if not active("groups", "blockPartyInvites") then return end
         local plainName = safeText(name)
         if plainName and not self:IsTrusted(plainName) then
@@ -562,10 +573,12 @@ function addon:RegisterBlockerEvents()
 
     self:RegisterEvent("QUEST_DETAIL", function()
         if not active("social", "blockSharedQuests") then return end
-        local npcName = safeText(safeCall(_G.UnitName, "questnpc"))
+        -- UnitIsPlayer/UnitInParty take a unit token, not a display name.
+        local unit = "questnpc"
+        local npcName = safeText(safeCall(_G.UnitName, unit))
         if not npcName then return end
-        local isPlayer = safeCall(_G.UnitIsPlayer, npcName)
-        local inGroup = safeCall(_G.UnitInParty, npcName) or safeCall(_G.UnitInRaid, npcName)
+        local isPlayer = safeCall(_G.UnitIsPlayer, unit)
+        local inGroup = safeCall(_G.UnitInParty, unit) or safeCall(_G.UnitInRaid, unit)
         if isPlayer and inGroup and not self:IsTrusted(npcName) then
             if type(_G.DeclineQuest) == "function" then pcall(_G.DeclineQuest) end
             self:Bump("sharedQuests")
@@ -584,7 +597,7 @@ function addon:RegisterBlockerEvents()
         end
     end, "ab_readycheck")
 
-    self:RegisterEvent("CINEMATIC_START", function(canBeCancelled)
+    self:RegisterEvent("CINEMATIC_START", function(_, canBeCancelled)
         if not active("movies", "skipCinematics") then return end
         if canBeCancelled == false then return end
         if type(_G.StopCinematic) == "function" then
@@ -605,10 +618,16 @@ end
 -- Chat filters (discard-only; payloads may be secret under lockdown)
 --------------------------------------------------------------------------------
 
+-- The client filter registry calls
+--   callback(chatFrame, event, text, sender, language, channel, playerName2,
+--            specialFlags, zoneChannelID, channelIndex, channelBaseName,
+--            unused, lineID, guid)
+-- with only the first 14 message args (Blizzard_ChatFrameBase ChatFrameFilters
+-- ProcessFilters; ChatFrameOverrides MessageEventHandler).
 function addon:ChatFilterCallback(eventKey)
-    return function(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, lineID)
+    return function(_, event, text, sender, _, channel, _, _, _, _, _, _, lineID)
         if type(self.db) ~= "table" or self.db.enabled == false then return end
-        if isSecret(arg1) or isSecret(arg2) then return end
+        if isSecret(text) or isSecret(sender) then return end
 
         if eventKey == "CHAT_MSG_MONSTER_EMOTE" then
             if self:OptionOn("alerts", "hideBossEmotes") then
@@ -625,10 +644,10 @@ function addon:ChatFilterCallback(eventKey)
             return
         end
         if eventKey == "CHAT_MSG_SYSTEM" then
-            if self:OptionOn("chat", "hideFriendSpam") and type(arg1) == "string" then
+            if self:OptionOn("chat", "hideFriendSpam") and type(text) == "string" then
                 local online = self._friendOnlinePattern
                 local offline = self._friendOfflinePattern
-                if (online and string.match(arg1, online)) or (offline and string.match(arg1, offline)) then
+                if (online and string.match(text, online)) or (offline and string.match(text, offline)) then
                     self:BumpOnce((not isSecret(lineID)) and lineID or nil, "friendSpam")
                     return true
                 end
@@ -637,7 +656,7 @@ function addon:ChatFilterCallback(eventKey)
         end
 
         if self:OptionOn("chat", "dedupeRepeats") then
-            local signature = ABLogic.Signature(eventKey, safeText(arg2), safeText(arg4), arg1)
+            local signature = ABLogic.Signature(eventKey, safeText(sender), safeText(channel), safeText(text))
             if signature then
                 local now = (type(GetTime) == "function") and GetTime() or 0
                 local discard, isNew = ABLogic.DedupeDecision(

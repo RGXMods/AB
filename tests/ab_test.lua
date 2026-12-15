@@ -356,6 +356,131 @@ check("blocker on when section+option on", stubAddon:OptionOn("duels", "blockDue
 stubAddon.db.enabled = false
 check("global pause overrides sections", stubAddon:OptionOn("duels", "blockDuels") == false)
 
+-- --- Runtime wiring: framework event contract ------------------------------------
+-- Framework event callbacks receive the event name first
+-- (docs/QUICK-START.md -> RegisterEvent), so a handler that treats argument 1
+-- as the payload silently loses the sender identity.
+local function freshDB()
+    local db = {}
+    for key, value in pairs(defaults) do db[key] = value end
+    db.stats = {
+        duels = 0, partyInvites = 0, friendRequests = 0, trades = 0,
+        sharedQuests = 0, readyChecks = 0, chatDuplicates = 0,
+        friendSpam = 0, bossEmotes = 0, raidWarnings = 0,
+        cinematics = 0, movies = 0,
+    }
+    return db
+end
+
+local friendNames = {}
+_G.C_FriendList = {
+    GetNumFriends = function() return #friendNames end,
+    GetFriendInfoByIndex = function(i) return { name = friendNames[i] } end,
+}
+_G.IsInGuild = function() return false end
+_G.UnitName = function(unit) return unit == "questnpc" and "QuestNPC" or nil end
+_G.UnitIsPlayer = function(unit) return unit == "questnpc" end
+_G.UnitInParty = function(unit) return unit == "questnpc" end
+
+local cancelledDuels, declinedGroups, declinedQuests, stoppedCinematics = 0, 0, 0, 0
+_G.CancelDuel = function() cancelledDuels = cancelledDuels + 1 end
+_G.DeclineGroup = function() declinedGroups = declinedGroups + 1 end
+_G.DeclineQuest = function() declinedQuests = declinedQuests + 1 end
+_G.StopCinematic = function() stoppedCinematics = stoppedCinematics + 1 end
+_G.StaticPopup_Hide = function() end
+
+local handlers = {}
+stubAddon.RegisterEvent = function(_, event, fn, id) handlers[id or event] = fn end
+stubAddon.db = freshDB()
+stubAddon:RegisterBlockerEvents()
+check("blocker events registered", type(handlers.ab_duel) == "function"
+    and type(handlers.ab_partyinvite) == "function"
+    and type(handlers.ab_cinematic) == "function"
+    and type(handlers.ab_sharedquest) == "function")
+
+stubAddon.db.duelsOn = true
+stubAddon.db.blockDuels = true
+stubAddon._trustedSets = nil
+handlers.ab_duel("DUEL_REQUESTED", "Stranger")
+check("enabled duel blocker declines a stranger", cancelledDuels == 1)
+
+friendNames = { "Trusty" }
+stubAddon._trustedSets = nil
+handlers.ab_duel("DUEL_REQUESTED", "Trusty")
+check("friend duel request is exempt", cancelledDuels == 1)
+
+stubAddon.db.duelsOn = false
+stubAddon._trustedSets = nil
+handlers.ab_duel("DUEL_REQUESTED", "Stranger")
+check("disabled duel section does nothing", cancelledDuels == 1)
+
+stubAddon.db.groupsOn = true
+stubAddon.db.blockPartyInvites = true
+stubAddon._trustedSets = nil
+handlers.ab_partyinvite("PARTY_INVITE_REQUEST", "Stranger")
+check("enabled group blocker declines a stranger", declinedGroups == 1)
+stubAddon._trustedSets = nil
+handlers.ab_partyinvite("PARTY_INVITE_REQUEST", "Trusty")
+check("friend party invite is exempt", declinedGroups == 1)
+
+stubAddon.db.moviesOn = true
+stubAddon.db.skipCinematics = true
+handlers.ab_cinematic("CINEMATIC_START", false)
+check("non-cancellable cinematic is left alone", stoppedCinematics == 0)
+handlers.ab_cinematic("CINEMATIC_START", true)
+check("cancellable cinematic is stopped", stoppedCinematics == 1)
+
+stubAddon.db.socialOn = true
+stubAddon.db.blockSharedQuests = true
+stubAddon._trustedSets = nil
+handlers.ab_sharedquest("QUEST_DETAIL")
+check("shared quest from a group member is declined", declinedQuests == 1)
+
+-- --- Guildless characters are not "unknown identity" ------------------------------
+stubAddon.db = freshDB()
+friendNames = {}
+stubAddon._trustedSets = nil
+local guildlessSets = stubAddon:BuildTrustedSets(true)
+check("guildless character has a known empty guild roster", type(guildlessSets.guild) == "table")
+check("guildless stranger is not trusted", stubAddon:IsTrusted("Stranger") == false)
+
+_G.IsInGuild = nil
+stubAddon._trustedSets = nil
+local unknownGuildSets = stubAddon:BuildTrustedSets(true)
+check("missing guild API still fails open",
+    unknownGuildSets.guild == nil and stubAddon:IsTrusted("Anyone") == true)
+_G.IsInGuild = function() return false end
+
+-- --- Chat filter callback contract -------------------------------------------------
+-- The client calls filters as (chatFrame, event, text, sender, language,
+-- channel, ..., lineID, guid); literal | is ordinary message text.
+local chatFrame = {}
+local filter = stubAddon:ChatFilterCallback("CHAT_MSG_SAY")
+local function chatLine(text, sender, channel, lineID)
+    return filter(chatFrame, "CHAT_MSG_SAY", text, sender, "Common", channel, sender, "", 0, 0, channel, 0, lineID, "guid")
+end
+stubAddon.db = freshDB()
+stubAddon.db.chatOn = true
+stubAddon.db.dedupeRepeats = true
+stubAddon._dedupe = ABLogic.NewDedupeState()
+check("first chat line is allowed", chatLine("a|b", "Spammer", "", 101) == nil)
+check("identical pipe line is deduped", chatLine("a|b", "Spammer", "", 102) == true)
+check("different pipe text is allowed", chatLine("a|b c", "Spammer", "", 103) == nil)
+check("same text from another sender is allowed", chatLine("a|b", "Other", "", 104) == nil)
+check("link-style pipe text is allowed", chatLine("|Hitem:1|h[X]|h", "Spammer", "", 105) == nil)
+check("repeated link-style pipe text is deduped", chatLine("|Hitem:1|h[X]|h", "Spammer", "", 106) == true)
+
+stubAddon.db.hideFriendSpam = true
+stubAddon._countedLines = {}
+stubAddon._friendOnlinePattern = ABLogic.TemplatePattern("%s has come online.")
+stubAddon._friendOfflinePattern = ABLogic.TemplatePattern("%s has gone offline.")
+local systemFilter = stubAddon:ChatFilterCallback("CHAT_MSG_SYSTEM")
+check("friend online line is hidden",
+    systemFilter(chatFrame, "CHAT_MSG_SYSTEM", "Thrall has come online.", "", "Common", "", "", "", 0, 0, "", 0, 201, "guid") == true)
+check("unrelated system line is allowed",
+    systemFilter(chatFrame, "CHAT_MSG_SYSTEM", "Server restarting soon.", "", "Common", "", "", "", 0, 0, "", 0, 202, "guid") == nil)
+
+
 -- --- Native settings sync -----------------------------------------------------------
 local cvarValues = { Sound_EnablePetSounds = "1", profanityFilter = "0" }
 local cvarWrites = {}
