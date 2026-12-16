@@ -1363,8 +1363,10 @@ function addon:BuildOptionsPanel()
     self.panel = UI:CreateOptionsPanel({
         addonName = "AB",
         addonBrand = brandObj,
+        -- No sidebarTitle override: the Settings category label falls back to
+        -- this family title, so the addon list reads "RGX | Annoyance Blocker"
+        -- like Terrain Indicator, Whisper Invite, Travel Timers and Blocks.
         title = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r",
-        sidebarTitle = "Annoyance Blocker",
         icon = "Interface\\AddOns\\AB\\media\\icon.tga",
         subtitle = "Less noise. More gameplay.",
         author = "DonnieDice",

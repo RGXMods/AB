@@ -51,10 +51,24 @@ end
 chunk("AB", namespace)
 
 local toc = assert(io.open("AB.toc", "r"))
-local tocMinimum = toc:read("*a"):match("## X%-RGX%-Framework%-MinVersion:%s*(%d+%.%d+%.%d+)")
+local tocText = toc:read("*a")
+local tocMinimum = tocText:match("## X%-RGX%-Framework%-MinVersion:%s*(%d+%.%d+%.%d+)")
+local tocTitle = tocText:match("## Title:%s*([^\r\n]+)")
 toc:close()
 check("Debug page Framework minimum is enforced at load and agrees with the TOC",
     requestedMinimum == "2.28.6" and requestedMinimum == tocMinimum)
+
+-- Settings category label: the framework falls back to the panel title when a
+-- panel does not override sidebarTitle, so AB must keep the family title here
+-- to read "RGX | Annoyance Blocker" in the Settings addon list.
+local abSource = assert(io.open("AB.lua", "r")):read("*a")
+local familyTitle = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r"
+check("options panel does not override the family Settings category title",
+    abSource:find("sidebarTitle%s*=") == nil)
+check("options panel keeps the family title string",
+    abSource:find(familyTitle, 1, true) ~= nil)
+check("TOC addon-list title matches the panel family title",
+    tocTitle == familyTitle)
 
 check("contract opts captured", type(capturedOpts) == "table" and capturedOpts.brand == "8B1538")
 check("minimap disabled and rgxab slash registered",

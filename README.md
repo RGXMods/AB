@@ -14,6 +14,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.15
+
+- Fixed the Settings addon list showing `Annoyance Blocker` without the family prefix. The category now uses AB's family title, `RGX | Annoyance Blocker`, matching Terrain Indicator, Whisper Invite, Travel Timers, Professions and Blocks. No behavior, blocker or saved-setting changes.
+
 ### v1.0.14
 
 - Changing the Framework theme now repaints AB's custom navigation immediately alongside the Framework-owned header, cards and switches. v1.0.13 resolved the colors on the next navigation repaint; this release closes the live-update gap.
