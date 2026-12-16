@@ -16,6 +16,10 @@ Left-click any tile to configure it, even when OFF. Right-click toggles the sect
 
 ## Release notes
 
+### v1.0.17
+
+- Updated a source comment; no behavior changes.
+
 ### v1.0.16
 
 - Clarified Group Invites and Social Requests and removed redundant icons from settings card headers.
