@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: RGXMods/RGX-Framework
-          ref: 63efe069427e13ab0fb9109868ac4a1b27953f35
+          ref: 114bd2054a56b7aaddd26e0e0065dc270949d469 # Render escaped TOC titles in release metadata.
           path: .framework-source
           persist-credentials: false
 
