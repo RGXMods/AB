@@ -10,9 +10,15 @@ AB is the successor to RGXBlocks. It is being developed with BLU's interface con
 - SavedVariables: `ABDB`
 - Canonical development: GitLab `rgxmods/warcraft/AB`
 
-Left-click any tile to configure it, even when OFF. Right-click toggles the section. Social → Trusted players also controls exceptions for Duels and Groups. Block everyone overrides those exceptions.
+If you used `RGXBlocks`, disable it before enabling `AB` and set up your blockers in `/rgxab`. AB uses its own profile and starts with every blocker off.
+
+Left-click any tile to configure it, even when OFF. Right-click toggles the section. **Group Invites** covers party, raid and guild invitations. **Social Requests** covers Battle.net friend requests, trades and quest shares. Social Requests → Trusted players also controls exceptions for duels and party/raid invites. Block everyone overrides those exceptions.
 
 ## Release notes
+
+### v1.0.16
+
+- Clarified Group Invites and Social Requests and removed redundant icons from settings card headers.
 
 ### v1.0.15
 

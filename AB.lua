@@ -79,9 +79,9 @@ ABLogic.SECTIONS = {
         },
     },
     {
-        key = "groups", title = "Groups", master = "groupsOn", primary = "blockPartyInvites",
+        key = "groups", title = "Group Invites", master = "groupsOn", primary = "blockPartyInvites",
         icon = "Interface\\Icons\\INV_Misc_GroupLooking",
-        blurb = "Control who can pull you into a group. Trusted-player exceptions live on the Social page.",
+        blurb = "Party, raid and guild invitations. Trusted-player exceptions are on the Social Requests page.",
         debug = "Party, raid and guild invite decisions.",
         options = {
             { key = "blockPartyInvites", label = "Decline party and raid invites", desc = "Declines group invitations from players who are not trusted." },
@@ -89,9 +89,9 @@ ABLogic.SECTIONS = {
         },
     },
     {
-        key = "social", title = "Social", master = "socialOn", primary = "blockFriendRequests",
+        key = "social", title = "Social Requests", master = "socialOn", primary = "blockFriendRequests",
         icon = "Interface\\Icons\\INV_Misc_Horn_01",
-        blurb = "Friend requests, trade windows and quest shares from strangers.",
+        blurb = "Battle.net friend requests, trade windows and quest shares. Group and guild invitations have their own page.",
         debug = "Friend, trade and quest-share decisions.",
         options = {
             { key = "blockFriendRequests", label = "Decline Battle.net friend requests", desc = "Automatically declines incoming Battle.net friend invitations." },
@@ -113,7 +113,7 @@ ABLogic.SECTIONS = {
     {
         key = "popups", title = "Popups", master = "popupsOn", primary = "declineReadyChecks",
         icon = "Interface\\Icons\\INV_Misc_QuestionMark",
-        blurb = "Precise suppression of specific interrupts only. Invite popups are handled instantly by the Duels, Groups and Social sections.",
+        blurb = "Ready checks. See Duels, Group Invites or Social Requests for the other prompts.",
         debug = "Ready checks and popup closures.",
         options = {
             { key = "declineReadyChecks", label = "Decline ready checks automatically", desc = "Answers every ready check with \"not ready\" and closes the popup. Do not enable this while leading a group." },
@@ -539,7 +539,7 @@ function addon:RegisterBlockerEvents()
 
     local function blockDuel(name)
         if self:IsTrusted(name) then return end
-        if type(_G.CancelDuel) == "function" then pcall(_G.CancelDuel) end
+        if type(_G.CancelDuel) ~= "function" or not pcall(_G.CancelDuel) then return end
         hidePopup("DUEL_REQUESTED")
         hidePopup("DUEL_TO_THE_DEATH_REQUESTED")
         self:Bump("duels")
@@ -553,9 +553,8 @@ function addon:RegisterBlockerEvents()
 
     self:RegisterEvent("PARTY_INVITE_REQUEST", function(_, name)
         if not active("groups", "blockPartyInvites") then return end
-        local plainName = safeText(name)
-        if plainName and not self:IsTrusted(plainName) then
-            if type(_G.DeclineGroup) == "function" then pcall(_G.DeclineGroup) end
+        if not self:IsTrusted(safeText(name)) and type(_G.DeclineGroup) == "function"
+            and pcall(_G.DeclineGroup) then
             hidePopup("PARTY_INVITE")
             hidePopup("PARTY_INVITE_XREALM")
             self:Bump("partyInvites")
@@ -565,8 +564,7 @@ function addon:RegisterBlockerEvents()
     self:RegisterEvent("TRADE_SHOW", function()
         if not active("social", "blockTradeRequests") then return end
         local target = safeText(safeCall(_G.UnitName, "npc"))
-        if not self:IsTrusted(target) then
-            if type(_G.CancelTrade) == "function" then pcall(_G.CancelTrade) end
+        if not self:IsTrusted(target) and type(_G.CancelTrade) == "function" and pcall(_G.CancelTrade) then
             self:Bump("trades")
         end
     end, "ab_trade")
@@ -579,8 +577,8 @@ function addon:RegisterBlockerEvents()
         if not npcName then return end
         local isPlayer = safeCall(_G.UnitIsPlayer, unit)
         local inGroup = safeCall(_G.UnitInParty, unit) or safeCall(_G.UnitInRaid, unit)
-        if isPlayer and inGroup and not self:IsTrusted(npcName) then
-            if type(_G.DeclineQuest) == "function" then pcall(_G.DeclineQuest) end
+        if isPlayer and inGroup and not self:IsTrusted(npcName)
+            and type(_G.DeclineQuest) == "function" and pcall(_G.DeclineQuest) then
             self:Bump("sharedQuests")
         end
     end, "ab_sharedquest")
@@ -875,7 +873,7 @@ function addon:BuildGeneralTab(frame)
     end
 
     local general = UI:CreateCard(columns[1], {
-        title = "General", icon = "Interface\\Icons\\Achievement_General",
+        title = "General",
         switch = {
             storage = self.db, key = "enabled", default = true,
             onChange = function()
@@ -894,7 +892,7 @@ function addon:BuildGeneralTab(frame)
         size = "small", color = "muted", wrap = true,
     }), { fill = true })
 
-    local activity = UI:CreateCard(columns[2], { title = "Activity", icon = "Interface\\Icons\\INV_Misc_Note_05" })
+    local activity = UI:CreateCard(columns[2], { title = "Activity" })
     flows[2]:Add(activity, { fill = true })
     activity.flow:Add(UI:CreateLabel(activity.content, {
         text = "Blocked so far, by section.", size = "small", color = "muted", wrap = true,
@@ -935,7 +933,7 @@ function addon:BuildSectionTab(frame, section)
     -- The section's master switch lives in the card header, like AQoL and
     -- Professions; the body is tick boxes only.
     local main = UI:CreateCard(columns[1], {
-        title = section.title, icon = section.icon,
+        title = section.title,
         switch = {
             storage = self.db, key = section.master, default = false,
             onChange = function(value)
@@ -978,7 +976,7 @@ function addon:BuildSectionTab(frame, section)
     end
 
     if section.key == "social" then
-        local side = UI:CreateCard(columns[2], { title = "Trusted players", icon = "Interface\\Icons\\INV_Misc_GroupLooking" })
+        local side = UI:CreateCard(columns[2], { title = "Trusted players" })
         flows[2]:Add(side, { fill = true })
         local function exceptionToggle(key, label)
             side.flow:Add(UI:CreateCheckbox(side.content, label, {
@@ -990,7 +988,7 @@ function addon:BuildSectionTab(frame, section)
         exceptionToggle("trustGuild", "Never block guild members")
         exceptionToggle("blockAll", "Block everyone (ignore exceptions)")
         side.flow:Add(UI:CreateLabel(side.content, {
-            text = "Exceptions also apply to Duels and Groups. When a player's identity cannot be checked, AB lets the request through unless Block everyone is on.",
+            text = "Exceptions also apply to duels and party or raid invites. If AB cannot check a player's identity, requests normally pass through.",
             size = "small", color = "muted", wrap = true,
         }), { fill = true })
         side:AutoHeight()
@@ -1339,7 +1337,7 @@ function addon:BuildOptionsPanel()
         content = function(frame)
             UI:CreateProfilesPanel(frame._rgxCanvas or frame, {
                 db = self.db,
-                title = "Profiles", icon = "Interface\\Icons\\Ability_Marksmanship",
+                title = "Profiles",
                 description = "Create, switch, and manage saved blocker profiles.",
                 onChange = function() self:SyncAllNative(); self:RefreshPanel() end,
             })
@@ -1365,7 +1363,7 @@ function addon:BuildOptionsPanel()
         addonBrand = brandObj,
         -- No sidebarTitle override: the Settings category label falls back to
         -- this family title, so the addon list reads "RGX | Annoyance Blocker"
-        -- like Terrain Indicator, Whisper Invite, Travel Timers and Blocks.
+        -- like Terrain Indicator, Whisper Invite and Travel Timers.
         title = "|cff8B1538RGX|r |cffffffff|| Annoyance Blocker|r",
         icon = "Interface\\AddOns\\AB\\media\\icon.tga",
         subtitle = "Less noise. More gameplay.",

@@ -484,6 +484,21 @@ check("enabled group blocker declines a stranger", declinedGroups == 1)
 stubAddon._trustedSets = nil
 handlers.ab_partyinvite("PARTY_INVITE_REQUEST", "Trusty")
 check("friend party invite is exempt", declinedGroups == 1)
+handlers.ab_partyinvite("PARTY_INVITE_REQUEST", nil)
+check("an unnamed invite passes through with trusted-player exceptions", declinedGroups == 1)
+stubAddon.db.blockAll = true
+handlers.ab_partyinvite("PARTY_INVITE_REQUEST", nil)
+check("Block everyone also covers an unnamed invite", declinedGroups == 2)
+stubAddon.db.blockAll = false
+
+local declineGroup, hidePopup = _G.DeclineGroup, _G.StaticPopup_Hide
+local hiddenPopups = 0
+_G.StaticPopup_Hide = function() hiddenPopups = hiddenPopups + 1 end
+_G.DeclineGroup = function() error("decline unavailable") end
+handlers.ab_partyinvite("PARTY_INVITE_REQUEST", "Stranger")
+check("a failed decline leaves the prompt visible and does not count as a block",
+    hiddenPopups == 0 and stubAddon.db.stats.partyInvites == 2)
+_G.DeclineGroup, _G.StaticPopup_Hide = declineGroup, hidePopup
 
 stubAddon.db.moviesOn = true
 stubAddon.db.skipCinematics = true
