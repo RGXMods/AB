@@ -1,9 +1,8 @@
 --=====================================================================================
 -- RGX | Annoyance Blocker (AB) — an ad blocker for World of Warcraft.
 --
--- Less noise. More gameplay. Successor to RGXBlocks; the duel / party-invite /
--- friend-request / shared-quest decline patterns descend from Leatrix Plus via
--- RGXQoL/RGXBlocks (see README attribution). Everything here only ever
+-- Less noise. More gameplay. Successor to RGXBlocks. Built on Blizzard's own
+-- decline/cancel API calls. Everything here only ever
 -- *declines* or *hides*; AB never accepts an invite, trade, quest, dialog or
 -- any other gameplay action on the player's behalf, and never suppresses
 -- security warnings.
