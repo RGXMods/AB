@@ -180,7 +180,10 @@ jobs:
           REPO: ${{ github.repository }}
         shell: bash
         run: |
-          [[ -z "$DISCORD_WEBHOOK" ]] && exit 0
+          if [[ -z "$DISCORD_WEBHOOK" ]]; then
+            echo "::error::DISCORD_WEBHOOK secret is empty; release notification was not sent."
+            exit 1
+          fi
 
           channel="${{ steps.channel.outputs.channel }}"
           case "$channel" in
@@ -206,5 +209,11 @@ jobs:
                         fields: [{name: "What''s New", value: ($summary // "See the release page."), inline: false}],
                         footer: {text: $footer}, timestamp: $timestamp}]}' > payload.json
 
-          curl -s -o /dev/null -w "%{http_code}\n" \
-            -H "Content-Type: application/json" -X POST -d @payload.json "$DISCORD_WEBHOOK"
+          http_code=$(curl -s -o discord_response.txt -w "%{http_code}" \
+            -H "Content-Type: application/json" -X POST -d @payload.json "$DISCORD_WEBHOOK")
+          echo "Discord webhook HTTP status: $http_code"
+          if [[ "$http_code" != 2* ]]; then
+            echo "::error::Discord notification failed (HTTP $http_code):"
+            cat discord_response.txt
+            exit 1
+          fi
